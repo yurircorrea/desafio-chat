@@ -33,15 +33,29 @@ export default function ChatPage() {
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [typingUsers, setTypingUsers] = useState<number[]>([]);
   const [recentChats, setRecentChats] = useState<User[]>([]);
+  const [messages, setMessages] = useState<any[]>([]);
+  const [newMessage, setNewMessage] = useState('');
   const typingTimeoutsRef = useRef<{ [key: number]: NodeJS.Timeout }>({});  
   const messageCache = useRef<{ 
     [key: string]: { messages: Message[], page: number, hasMore: boolean } 
   }>({});
-  const chatBoxRef = useRef<HTMLDivElement>(null);
+  // --- ESTADOS DO MODAL DE PERFIL ---
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [profileName, setProfileName] = useState('');
+  const [profileEmail, setProfileEmail] = useState('');
+  const [profilePassword, setProfilePassword] = useState('');
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
 
-  
-  const [messages, setMessages] = useState<any[]>([]);
-  const [newMessage, setNewMessage] = useState('');
+  // --- ESTADO DO TOAST ---
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+
+  // Chama o toast e faz sumir sozinho
+  const showToast = (message: string, type: 'success' | 'error' = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3000);
+  };
+
+  const chatBoxRef = useRef<HTMLDivElement>(null); 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesMiddleRef = useRef<HTMLDivElement>(null);
   const selectedUserRef = useRef<User | null>(null);
@@ -392,6 +406,55 @@ export default function ChatPage() {
     }
   };
 
+  // --- FUNÇÕES DO MODAL DE PERFIL ---
+  const openProfileModal = () => {
+    if (!me) return;
+    setProfileName(me.name);
+    setProfileEmail(me.email);
+    setProfilePassword('');
+    setIsProfileModalOpen(true);
+  };
+
+  const handleUpdateProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingProfile(true);
+
+    try {
+      const payload: any = { name: profileName, email: profileEmail };
+      if (profilePassword.trim() !== '') {
+        payload.password = profilePassword;
+      }
+
+      await api.put('/user', payload); 
+      
+      setMe(prev => prev ? { ...prev, name: profileName, email: profileEmail } : prev);
+      setIsProfileModalOpen(false);
+      showToast('Perfil atualizado com sucesso!', 'success');
+    } catch (error) {
+      console.error("Erro ao atualizar perfil", error);
+      showToast('Erro ao atualizar perfil. Verifique os dados.', 'error');
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    const confirmacao = window.confirm(
+      "OPERAÇÃO IRREVERSÍVEL!\n\nTem certeza que deseja excluir sua conta? Todas as suas mensagens e dados serão perdidos para sempre."
+    );
+
+    if (!confirmacao) return;
+
+    try {
+      await api.delete('/user');
+      Cookies.remove('token');
+      router.push('/login');
+    } catch (error) {
+      console.error("Erro ao excluir conta", error);
+      showToast('Erro ao excluir conta.', 'error');
+    }
+  };
+
   if (!me) return <div className="flex h-screen items-center justify-center bg-gray-900 text-white">Carregando suas conversas...</div>;
 
   return (
@@ -399,8 +462,15 @@ export default function ChatPage() {
       {/* SIDEBAR */}
       <div className="w-1/3 border-r bg-white flex flex-col">
         <div className="bg-gray-800 p-4 text-white flex justify-between items-center">
-          <span className="font-bold truncate">{me.name}</span>
-          <button onClick={() => { Cookies.remove('token'); router.push('/login'); }} className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded">Sair</button>
+          <span className="font-bold truncate" title={me.email}>{me.name}</span>
+          <div className="flex gap-2">
+            <button onClick={openProfileModal} className="text-xs bg-gray-600 hover:bg-gray-500 px-2 py-1 rounded transition-colors" title="Configurações">
+              ⚙️
+            </button>
+            <button onClick={() => { Cookies.remove('token'); router.push('/login'); }} className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded transition-colors">
+              Sair
+            </button>
+          </div>
         </div>
         <div className="p-4 border-b">
           <input type="text" placeholder="Buscar usuário ou mensagens..." className="w-full rounded-full border bg-gray-50 px-4 py-2 text-sm text-black focus:outline-none focus:ring-2 focus:ring-blue-500" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
@@ -524,7 +594,7 @@ export default function ChatPage() {
                           } else {
                             // Se for uma mensagem muito antiga de alguém fora dos recentes, 
                             // seria ideal fazer um api.get(`/users/${contactId}`) aqui.
-                            alert("Esta conversa é antiga e o usuário não está nos seus recentes no momento.");
+                            showToast("Esta conversa é antiga e o usuário não está nos seus recentes no momento.", 'error');
                           }
                         }}
                       >
@@ -628,6 +698,95 @@ export default function ChatPage() {
           </div>
         )}
       </div>
+
+      {/* --- MODAL DE PERFIL --- */}
+      {isProfileModalOpen && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-6 relative animate-fade-in-up">
+            
+            <button 
+              onClick={() => setIsProfileModalOpen(false)}
+              className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"
+            >
+              ✕
+            </button>
+
+            <h2 className="text-2xl font-bold text-gray-800 mb-6">Meu Perfil</h2>
+
+            <form onSubmit={handleUpdateProfile} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Nome</label>
+                <input 
+                  type="text" 
+                  required
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-black focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">E-mail</label>
+                <input 
+                  type="email" 
+                  required
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-black focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  value={profileEmail}
+                  onChange={(e) => setProfileEmail(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Nova Senha <span className="text-gray-400 text-xs font-normal">(Deixe em branco para não alterar)</span></label>
+                <input 
+                  type="password" 
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-black focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  value={profilePassword}
+                  onChange={(e) => setProfilePassword(e.target.value)}
+                  placeholder="••••••••"
+                />
+              </div>
+
+              <div className="pt-4 flex items-center justify-between border-t mt-6">
+                <button 
+                  type="button" 
+                  onClick={handleDeleteAccount}
+                  className="text-sm text-red-600 hover:text-red-800 font-bold px-2 py-2 transition-colors"
+                >
+                  Excluir Conta
+                </button>
+
+                <div className="flex gap-2">
+                  <button 
+                    type="button" 
+                    onClick={() => setIsProfileModalOpen(false)}
+                    className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-md transition-colors"
+                  >
+                    Cancelar
+                  </button>
+                  <button 
+                    type="submit" 
+                    disabled={isSavingProfile}
+                    className="px-4 py-2 text-sm bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 transition-colors flex items-center gap-2"
+                  >
+                    {isSavingProfile ? 'Salvando...' : 'Salvar Alterações'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* --- TOAST (FLUTUANTE) --- */}
+      {toast && (
+        <div className={`fixed bottom-6 right-6 z-[60] px-6 py-3 rounded-lg shadow-2xl text-white font-semibold flex items-center gap-3 transition-all duration-300 animate-bounce ${
+          toast.type === 'success' ? 'bg-green-600' : 'bg-red-600'
+        }`}>
+          <span>{toast.type === 'success' ? '✅' : '⚠️'}</span>
+          {toast.message}
+        </div>
+      )}
     </div>
   );
 }
