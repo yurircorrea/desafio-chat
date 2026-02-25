@@ -9,6 +9,7 @@ use App\Models\Mesage;
 use App\Events\MessageSent;
 use App\Events\MessageRead;
 use App\Services\ElasticsearchService;
+use Illuminate\Support\Facades\Cache;
 
 /**
      * Classe controladora de Mensagens.
@@ -27,6 +28,11 @@ class MessageController extends Controller
             'content' => $request->content,
             'is_read' => false,
         ]);
+
+        //Invalidação do cache das conversas recentes
+        Cache::forget('recent_chats_user_' . auth()->id());
+        Cache::forget('recent_chats_user_' . $request->receiver_id);
+
 
         try {
             broadcast(new MessageSent($message))->toOthers();
@@ -84,6 +90,8 @@ class MessageController extends Controller
             ->where('receiver_id', $my_id)
             ->where('is_read', false)
             ->update(['is_read' => true]);
+
+        Cache::forget('recent_chats_user_' . $my_id);
 
         broadcast(new MessageRead($my_id, $sender_id))->toOthers();
 
