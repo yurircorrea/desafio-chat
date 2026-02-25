@@ -15,8 +15,7 @@ class TwoFactorController extends Controller
      * Verifica se o usuário já tem uma chave secreta.
      * Gera uma URL para o QR Code da configuração no telefone.
      */
-    public function enable(Request $request)
-    {
+    public function enable(Request $request){
         $user = $request->user();
         $google2fa = new Google2FA();
 
@@ -32,9 +31,10 @@ class TwoFactorController extends Controller
         );
 
         return response()->json([
+            'message' => 'Token 2FA solicitado',
             'secret' => $user->two_factor_secret,
             'qr_code_url' => $qrCodeUrl
-        ]);
+        ], 200);
     }
 
     /**
@@ -50,14 +50,24 @@ class TwoFactorController extends Controller
         $user->two_factor_enabled = false;
 
         $user->save();
+
+        return response()->json([
+            'message' => 'Autenticação em 2 Fatores desativada com sucesso!',
+            'user' =>  [
+                    'id'           => $user->id,
+                    'name'         => $user->name,
+                    'email'        => $user->email,
+                    'two_factor_enabled' => $user->two_factor_enabled,
+                    'theme'        => $user->theme
+            ],
+        ], 200);
     }
 
 
     /**
      * Valida o código de 6 dígitos do app.
      */
-    public function confirm(Request $request)
-    {
+    public function confirmToEnable(Request $request){
         $request->validate([
             'code' => 'required|string|size:6'
         ]);
@@ -71,9 +81,56 @@ class TwoFactorController extends Controller
             $user->two_factor_enabled = true;
             $user->save();
 
-            return response()->json(['message' => 'Autenticação de Dois Fatores validada com sucesso!']);
+            return response()->json([
+                'message' => 'Autenticação em 2 Fatores ativada com sucesso!',
+                'user' =>  [
+                        'id'           => $user->id,
+                        'name'         => $user->name,
+                        'email'        => $user->email,
+                        'two_factor_enabled' => $user->two_factor_enabled,
+                        'theme'        => $user->theme
+                ],
+            ], 200);
         }
 
         return response()->json(['message' => 'Código inválido. Tente novamente.'], 400);
     }
+
+
+    /**
+     * Valida o código de 6 dígitos do app para login.
+     */
+    public function confirmToLogin(Request $request){
+        // 1. Recebe o ID do usuário que o frontend guardou no Passo 1
+        $request->validate([
+            'code' => 'required|string|size:6',
+            'user_id' => 'required|integer|exists:users,id'
+        ]);
+
+        // 2. Busca o usuário pelo ID, não pelo Token
+        $user = \App\Models\User::find($request->user_id);
+        $google2fa = new \PragmaRX\Google2FA\Google2FA();
+
+        $isValid = $google2fa->verifyKey($user->two_factor_secret, $request->code);
+
+        if ($isValid) {
+            // 3. Apenas gera o Token (não precisa setar two_factor_enabled = true de novo)
+            $token = $user->createToken('ChatAppToken')->accessToken;
+
+            return response()->json([
+                'message' => 'Login com 2FA realizado com sucesso!',
+                'user' =>  [
+                        'id'           => $user->id,
+                        'name'         => $user->name,
+                        'email'        => $user->email,
+                        'two_factor_enabled' => $user->two_factor_enabled,
+                        'theme'        => $user->theme
+                ],
+                'token' => $token
+            ], 200);
+        }
+
+        return response()->json(['message' => 'Código inválido. Tente novamente.'], 400);    
+    }
+
 }

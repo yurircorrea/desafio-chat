@@ -63,11 +63,29 @@ class AuthController extends Controller
             return response()->json(['message' => 'Credenciais inválidas'], 401);
         }
 
+        if ($user->two_factor_enabled) {
+            return response()->json([
+                'user'         => [
+                    'id'           => $user->id,
+                    'name'         => $user->name,
+                    'email'        => $user->email,
+                    'two_factor_enabled' => $user->two_factor_enabled,
+                    'theme'        => $user->theme
+                ],
+            ]);
+        }
+
         $token = $user->createToken('ChatAppToken')->accessToken;
 
         return response()->json([
             'message' => 'Login realizado com sucesso!',
-            'user' => $user,
+            'user' =>  [
+                    'id'           => $user->id,
+                    'name'         => $user->name,
+                    'email'        => $user->email,
+                    'two_factor_enabled' => $user->two_factor_enabled,
+                    'theme'        => $user->theme
+            ],
             'token' => $token
         ], 200);
     }

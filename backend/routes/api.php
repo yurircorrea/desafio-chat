@@ -16,6 +16,8 @@ use App\Models\User;
 // Rotas públicas
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
+Route::post('/login/2fa', [TwoFactorController::class, 'confirmToLogin']);
+
 
 // Rotas protegidas
 Route::middleware('auth:api')->group(function () {
@@ -30,7 +32,7 @@ Route::middleware('auth:api')->group(function () {
     // Rotas para o 2FA Google
     Route::post('/2fa/enable', [TwoFactorController::class, 'enable']);
     Route::post('/2fa/disable', [TwoFactorController::class, 'disable']);
-    Route::post('/2fa/confirm', [TwoFactorController::class, 'confirm']);
+    Route::post('/2fa/confirm', [TwoFactorController::class, 'confirmToEnable']);
 
     // Rotas do Chat
     Route::post('/messages', [MessageController::class, 'sendMessage']);
