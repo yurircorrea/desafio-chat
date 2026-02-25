@@ -10,6 +10,7 @@ interface User {
   id: number;
   name: string;
   email: string;
+  theme?: 'light' | 'dark';
   latest_message: string | null;
   unread_count: number;
   last_activity: Date;
@@ -26,6 +27,12 @@ interface Message {
 
 export default function ChatPage() {
   const router = useRouter();
+
+  // ================ ESTADOS ===========================
+  // --- ESTADO MOBILE ---
+  const [showMobileSidebar, setShowMobileSidebar] = useState(true);
+  
+  // --- ESTADOS PARA MENSAGENS E CONVERSAS ---
   const [me, setMe] = useState<User | null>(null);
   const [onlineUsers, setOnlineUsers] = useState<number[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -35,19 +42,33 @@ export default function ChatPage() {
   const [recentChats, setRecentChats] = useState<User[]>([]);
   const [messages, setMessages] = useState<any[]>([]);
   const [newMessage, setNewMessage] = useState('');
-  const typingTimeoutsRef = useRef<{ [key: number]: NodeJS.Timeout }>({});  
-  const messageCache = useRef<{ 
-    [key: string]: { messages: Message[], page: number, hasMore: boolean } 
-  }>({});
   // --- ESTADOS DO MODAL DE PERFIL ---
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [profileName, setProfileName] = useState('');
   const [profileEmail, setProfileEmail] = useState('');
   const [profilePassword, setProfilePassword] = useState('');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
-
   // --- ESTADO DO TOAST ---
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  
+
+  // ============== REFS =================================
+  const typingTimeoutsRef = useRef<{ [key: number]: NodeJS.Timeout }>({});  
+  const messageCache = useRef<{ 
+    [key: string]: { messages: Message[], page: number, hasMore: boolean } 
+  }>({});
+  const chatBoxRef = useRef<HTMLDivElement>(null); 
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesMiddleRef = useRef<HTMLDivElement>(null);
+  const selectedUserRef = useRef<User | null>(null);
+
+  // =================== FUNÇÕES  =========================
+
+  // --- Função de seleção de chat para mobile ---
+  const handleUserSelection = (user: User) => {
+    setSelectedUser(user);
+    setShowMobileSidebar(false); // Esconde a lista e revela o chat no mobile
+  };
 
   // Chama o toast e faz sumir sozinho
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
@@ -55,10 +76,212 @@ export default function ChatPage() {
     setTimeout(() => setToast(null), 3000);
   };
 
-  const chatBoxRef = useRef<HTMLDivElement>(null); 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const messagesMiddleRef = useRef<HTMLDivElement>(null);
-  const selectedUserRef = useRef<User | null>(null);
+   // Monitora o scroll infinito nas mensagens
+  const handleScroll = () => {
+    if (chatBoxRef.current?.scrollTop === 0) {
+      fetchMoreMessages();
+      messagesMiddleRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
+  // Função para buscar mensagens antigas (Acionada pelo Scroll)
+  const fetchMoreMessages = async () => {
+    if (!selectedUser) return;
+
+    const currentCache = messageCache.current[selectedUser.id];
+    
+    // Se não tem cache inicial ou se o Laravel disse que as páginas acabaram, aborta!
+    if (!currentCache || !currentCache.hasMore) return;
+
+    // Descobre qual é a próxima página
+    const nextPage = currentCache.page + 1;
+
+    try {
+      const res = await api.get(`/messages/${selectedUser.id}?page=${nextPage}`);
+      
+      // Prepara as mensagens antigas
+      const olderMessages = Array.isArray(res.data.data) ? res.data.data.reverse() : [];
+      const hasMoreData = res.data.current_page < res.data.last_page;
+
+      setMessages(prev => {
+        const updatedMessages = [...olderMessages, ...prev];
+        
+        // Atualiza a memória do cache 
+        messageCache.current[selectedUser.id] = {
+          messages: updatedMessages,
+          page: nextPage,
+          hasMore: hasMoreData
+        };
+
+        return updatedMessages;
+      });
+    } catch (err) {
+      console.error("Erro ao carregar mensagens antigas:", err);
+    }
+  };
+
+  // Função para enviar uma mensagem.
+  const handleSendMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMessage.trim() || !selectedUser || !me) return;
+
+    const content = newMessage;
+    setNewMessage(''); // Limpa o input instantaneamente para melhor UX.
+    setSearchTerm(''); // Limpa a barra de pesquisa.
+
+    // Pega o ID da conexão do WebSocket
+    const echo = getEcho(); 
+    const socketId = echo ? echo.socketId() : '';
+
+    // Cria a mensagem temporária.
+    const tempId = Date.now().toString();
+    const tempMsg: Message = {
+      _id: tempId,
+      sender_id: me.id,
+      receiver_id: selectedUser.id,
+      content: content,
+      created_at: new Date().toISOString()
+    };
+    
+    // Joga na tela
+    setMessages(prev => [...prev, tempMsg]);
+
+    try {
+      // Envia para a API anexando o cabeçalho X-Socket-ID.
+      await api.post('/messages', {
+        receiver_id: selectedUser.id,
+        content: content
+      }, {
+        headers: {
+          'X-Socket-ID': socketId
+        }
+      })
+      .then(res => {
+        const msg = res.data;
+
+        setMessages(prev => 
+          prev.map(m => m._id === tempId ? msg : m)
+        );
+
+        // Reordenação da lista lateral.
+        setRecentChats(prevUsers => {
+          const usersCopy = [...prevUsers];
+          const contactId = msg.sender_id === me.id ? msg.receiver_id : msg.sender_id;
+          const userIndex = usersCopy.findIndex(u => u.id === contactId);
+
+          // Não tem conversa com o contato
+          if (userIndex > -1) {
+            const [chatUser] = usersCopy.splice(userIndex, 1);
+            chatUser.latest_message = msg.content;
+            usersCopy.unshift(chatUser);
+          }else {
+            // Primeira conversa
+            if (selectedUser) {
+              const newUserChat = {
+                ...selectedUser,
+                latest_message: msg.content,
+                unread_count: 0
+              };
+              usersCopy.unshift(newUserChat);
+            }
+          }
+          return usersCopy;
+        });
+      });
+    } catch (error) {
+      console.error("Erro ao enviar", error);
+      
+      // Se a API der erro ou cair a internet, tira a mensagem da tela.
+      setMessages(prev => prev.filter(m => m._id !== tempId));
+    }
+  };
+
+  // Envia um Whisper sempre que o usuário estiver digitando em alguma conversa.
+  const handleTyping = () => {
+    if (!selectedUserRef.current || !me) return;
+    const echo = getEcho();
+    if (echo) {
+      echo.join('online').whisper('typing', {
+        from: me.id,
+        to: selectedUserRef.current.id
+      });
+    }
+  };
+
+  // Opera o modal de perfil
+  const openProfileModal = () => {
+    if (!me) return;
+    setProfileName(me.name);
+    setProfileEmail(me.email);
+    setProfilePassword('');
+    setIsProfileModalOpen(true);
+  };
+
+  const handleUpdateProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingProfile(true);
+
+    try {
+      const payload: any = { name: profileName, email: profileEmail };
+      if (profilePassword.trim() !== '') {
+        payload.password = profilePassword;
+      }
+
+      await api.put('/user', payload); 
+      
+      setMe(prev => prev ? { ...prev, name: profileName, email: profileEmail } : prev);
+      setIsProfileModalOpen(false);
+      showToast('Perfil atualizado com sucesso!', 'success');
+    } catch (error) {
+      console.error("Erro ao atualizar perfil", error);
+      showToast('Erro ao atualizar perfil. Verifique os dados.', 'error');
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    const confirmacao = window.confirm(
+      "OPERAÇÃO IRREVERSÍVEL!\n\nTem certeza que deseja excluir sua conta? Todas as suas mensagens e dados serão perdidos para sempre."
+    );
+
+    if (!confirmacao) return;
+
+    try {
+      await api.delete('/user');
+      Cookies.remove('token');
+      router.push('/login');
+    } catch (error) {
+      console.error("Erro ao excluir conta", error);
+      showToast('Erro ao excluir conta.', 'error');
+    }
+  };
+
+  // Opera o dark mode
+  const toggleTheme = async () => {
+    if (!me) return;
+    const newTheme = me.theme === 'dark' ? 'light' : 'dark';
+
+    setMe(prev => prev ? { ...prev, theme: newTheme } : prev);
+
+    try {
+      await api.put('/user', { theme: newTheme });
+    } catch (error) {
+      console.error("Erro ao salvar o tema no banco", error);
+      setMe(prev => prev ? { ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' } : prev);
+    }
+  };
+
+  // ===================== USEEFFECTS ============================
+
+  // Aplica o tema escuro na raiz do HTML sempre que o estado do usuário mudar
+  useEffect(() => {
+    if (me?.theme === 'dark') {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [me?.theme]);
 
   // Mantém o Ref sempre atualizado com o usuário selecionado, SEM causar re-renders.
   useEffect(() => {
@@ -79,15 +302,6 @@ export default function ChatPage() {
       };
     }
   }, [messages]);
-
-
-  // Monitora o scroll infinito nas mensagens
-  const handleScroll = () => {
-    if (chatBoxRef.current?.scrollTop === 0) {
-      fetchMoreMessages();
-      messagesMiddleRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-  };
 
   // Carrega o usuário logado e as conversas recentes.
   useEffect(() => {
@@ -161,42 +375,6 @@ export default function ChatPage() {
         setMessages([]); // Em caso de erro, garante que a tela não quebre
       });
   }, [selectedUser]);
-
-  // Função para buscar mensagens antigas (Acionada pelo Scroll)
-  const fetchMoreMessages = async () => {
-    if (!selectedUser) return;
-
-    const currentCache = messageCache.current[selectedUser.id];
-    
-    // Se não tem cache inicial ou se o Laravel disse que as páginas acabaram, aborta!
-    if (!currentCache || !currentCache.hasMore) return;
-
-    // Descobre qual é a próxima página
-    const nextPage = currentCache.page + 1;
-
-    try {
-      const res = await api.get(`/messages/${selectedUser.id}?page=${nextPage}`);
-      
-      // Prepara as mensagens antigas
-      const olderMessages = Array.isArray(res.data.data) ? res.data.data.reverse() : [];
-      const hasMoreData = res.data.current_page < res.data.last_page;
-
-      setMessages(prev => {
-        const updatedMessages = [...olderMessages, ...prev];
-        
-        // Atualiza a memória do cache 
-        messageCache.current[selectedUser.id] = {
-          messages: updatedMessages,
-          page: nextPage,
-          hasMore: hasMoreData
-        };
-
-        return updatedMessages;
-      });
-    } catch (err) {
-      console.error("Erro ao carregar mensagens antigas:", err);
-    }
-  };
 
   // Ouve os WebSockets para receber mensagens, confirmações de leitura ou avisos de contato online.
   useEffect(() => {
@@ -316,155 +494,21 @@ export default function ChatPage() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-
-
-  // Função para enviar uma mensagem.
-  const handleSendMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newMessage.trim() || !selectedUser || !me) return;
-
-    const content = newMessage;
-    setNewMessage(''); // Limpa o input instantaneamente para melhor UX.
-    setSearchTerm(''); // Limpa a barra de pesquisa.
-
-    // Pega o ID da conexão do WebSocket
-    const echo = getEcho(); 
-    const socketId = echo ? echo.socketId() : '';
-
-    // Cria a mensagem temporária.
-    const tempId = Date.now().toString();
-    const tempMsg: Message = {
-      _id: tempId,
-      sender_id: me.id,
-      receiver_id: selectedUser.id,
-      content: content,
-      created_at: new Date().toISOString()
-    };
-    
-    // Joga na tela
-    setMessages(prev => [...prev, tempMsg]);
-
-    try {
-      // Envia para a API anexando o cabeçalho X-Socket-ID.
-      await api.post('/messages', {
-        receiver_id: selectedUser.id,
-        content: content
-      }, {
-        headers: {
-          'X-Socket-ID': socketId
-        }
-      })
-      .then(res => {
-        const msg = res.data;
-
-        setMessages(prev => 
-          prev.map(m => m._id === tempId ? msg : m)
-        );
-
-        // Reordenação da lista lateral.
-        setRecentChats(prevUsers => {
-          const usersCopy = [...prevUsers];
-          const contactId = msg.sender_id === me.id ? msg.receiver_id : msg.sender_id;
-          const userIndex = usersCopy.findIndex(u => u.id === contactId);
-
-          // Não tem conversa com o contato
-          if (userIndex > -1) {
-            const [chatUser] = usersCopy.splice(userIndex, 1);
-            chatUser.latest_message = msg.content;
-            usersCopy.unshift(chatUser);
-          }else {
-            // Primeira conversa
-            if (selectedUser) {
-              const newUserChat = {
-                ...selectedUser,
-                latest_message: msg.content,
-                unread_count: 0
-              };
-              usersCopy.unshift(newUserChat);
-            }
-          }
-          return usersCopy;
-        });
-      });
-    } catch (error) {
-      console.error("Erro ao enviar", error);
-      
-      // Se a API der erro ou cair a internet, tira a mensagem da tela.
-      setMessages(prev => prev.filter(m => m._id !== tempId));
-    }
-  };
-
-  // Envia um Whisper sempre que o usuário estiver digitando em alguma conversa.
-  const handleTyping = () => {
-    if (!selectedUserRef.current || !me) return;
-    const echo = getEcho();
-    if (echo) {
-      echo.join('online').whisper('typing', {
-        from: me.id,
-        to: selectedUserRef.current.id
-      });
-    }
-  };
-
-  // --- FUNÇÕES DO MODAL DE PERFIL ---
-  const openProfileModal = () => {
-    if (!me) return;
-    setProfileName(me.name);
-    setProfileEmail(me.email);
-    setProfilePassword('');
-    setIsProfileModalOpen(true);
-  };
-
-  const handleUpdateProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSavingProfile(true);
-
-    try {
-      const payload: any = { name: profileName, email: profileEmail };
-      if (profilePassword.trim() !== '') {
-        payload.password = profilePassword;
-      }
-
-      await api.put('/user', payload); 
-      
-      setMe(prev => prev ? { ...prev, name: profileName, email: profileEmail } : prev);
-      setIsProfileModalOpen(false);
-      showToast('Perfil atualizado com sucesso!', 'success');
-    } catch (error) {
-      console.error("Erro ao atualizar perfil", error);
-      showToast('Erro ao atualizar perfil. Verifique os dados.', 'error');
-    } finally {
-      setIsSavingProfile(false);
-    }
-  };
-
-  const handleDeleteAccount = async () => {
-    const confirmacao = window.confirm(
-      "OPERAÇÃO IRREVERSÍVEL!\n\nTem certeza que deseja excluir sua conta? Todas as suas mensagens e dados serão perdidos para sempre."
-    );
-
-    if (!confirmacao) return;
-
-    try {
-      await api.delete('/user');
-      Cookies.remove('token');
-      router.push('/login');
-    } catch (error) {
-      console.error("Erro ao excluir conta", error);
-      showToast('Erro ao excluir conta.', 'error');
-    }
-  };
-
   if (!me) return <div className="flex h-screen items-center justify-center bg-gray-900 text-white">Carregando suas conversas...</div>;
 
   return (
-    <div className="flex h-screen bg-gray-100 font-sans">
+    <div className="flex h-screen bg-gray-100 dark:bg-gray-900 font-sans transition-colors duration-300">
       {/* SIDEBAR */}
-      <div className="w-1/3 border-r bg-white flex flex-col">
-        <div className="bg-gray-800 p-4 text-white flex justify-between items-center">
+      <div className={`w-full md:w-1/3 border-r dark:border-gray-700 bg-white dark:bg-gray-900 flex-col transition-colors duration-300 ${showMobileSidebar ? 'flex' : 'hidden md:flex'}`}>
+        <div className="bg-gray-800 dark:bg-gray-950 p-4 text-white flex justify-between items-center border-b border-gray-700 dark:border-gray-800 transition-colors">
           <span className="font-bold truncate" title={me.email}>{me.name}</span>
           <div className="flex gap-2">
-            <button onClick={openProfileModal} className="text-xs bg-gray-600 hover:bg-gray-500 px-2 py-1 rounded transition-colors" title="Configurações">
+            {/* NOVO BOTÃO DE TEMA */}
+            <button onClick={toggleTheme} className="text-xs bg-gray-600 hover:bg-gray-500 dark:bg-gray-800 dark:hover:bg-gray-700 px-2 py-1 rounded transition-colors" title="Alternar Tema">
+              {me.theme === 'dark' ? '☀️' : '🌙'}
+            </button>
+            
+            <button onClick={openProfileModal} className="text-xs bg-gray-600 hover:bg-gray-500 dark:bg-gray-800 dark:hover:bg-gray-700 px-2 py-1 rounded transition-colors" title="Configurações">
               ⚙️
             </button>
             <button onClick={() => { Cookies.remove('token'); router.push('/login'); }} className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded transition-colors">
@@ -480,7 +524,7 @@ export default function ChatPage() {
         <div className="flex-1 overflow-y-auto p-2">
           
           {/* Título dinâmico: mostra "Resultados" se estiver buscando, senão "Recentes" */}
-          <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2 px-2 mt-4">
+          <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2 px-2 mt-4 dark:text-white transition-colors duration-300">
             {searchTerm.length >= 3 ? 'Resultados da Busca' : 'Conversas Recentes'}
           </h4>
 
@@ -497,7 +541,7 @@ export default function ChatPage() {
               const hasUnread = user.unread_count > 0;
 
               return (
-                <div key={user.id} onClick={() => setSelectedUser(user)} className="cursor-pointer p-3 border-b flex items-center gap-3">
+                <div key={user.id} onClick={() => handleUserSelection(user)} className="cursor-pointer p-3 border-b flex items-center gap-3">
                   {/* Container da foto + indicador de online */}
                   <div className="relative">
                     <div className="w-10 h-10 bg-gray-300 rounded-full flex items-center justify-center font-bold">
@@ -512,7 +556,7 @@ export default function ChatPage() {
 
                   <div className="flex-1 overflow-hidden">
                     <div className="flex justify-between items-center">
-                      <span className={`${hasUnread ? 'font-extrabold text-black' : 'font-semibold text-gray-700'}`}>
+                      <span className={`${hasUnread ? 'font-extrabold text-black dark:text-white transition-colors duration-300' : 'font-semibold text-gray-700 dark:text-white transition-colors duration-300' }`}>
                         {user.name}
                       </span>
                       
@@ -526,7 +570,7 @@ export default function ChatPage() {
                     {isTyping ? (
                       <p className="text-xs text-green-500 italic animate-pulse">digitando...</p>
                     ) : (
-                      <p className={`text-xs truncate ${hasUnread ? 'font-bold text-black' : 'text-gray-500'}`}>
+                      <p className={`text-xs truncate ${hasUnread ? 'font-bold text-black dark:text-white transition-colors duration-300' : 'text-gray-500 dark:text-white transition-colors duration-300'}`}>
                         {user.latest_message}
                       </p>
                     )}
@@ -544,14 +588,14 @@ export default function ChatPage() {
               {/* SESSÃO 1: CONTATOS */}
               {searchResults.users.length > 0 && (
                 <div>
-                  <h5 className="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-3 mb-2">Contatos Encontrados</h5>
+                  <h5 className="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-3 mb-2  dark:text-white transition-colors duration-300">Contatos Encontrados</h5>
                   {searchResults.users.map((user) => {
                     const isOnline = onlineUsers.includes(user.id);
                     const isTyping = typingUsers.includes(user.id);
                     const hasUnread = user.unread_count > 0;
 
                     return (
-                      <div key={`user-${user.id}`} onClick={() => setSelectedUser(user)} className="cursor-pointer p-3 border-b flex items-center gap-3 hover:bg-gray-50">
+                      <div key={`user-${user.id}`} onClick={() => handleUserSelection(user)} className="cursor-pointer p-3 border-b flex items-center gap-3">
                         <div className="relative">
                           <div className="w-10 h-10 bg-gray-300 rounded-full flex items-center justify-center font-bold">
                             {user.name.charAt(0)}
@@ -562,7 +606,7 @@ export default function ChatPage() {
                         </div>
                         <div className="flex-1 overflow-hidden">
                           <div className="flex justify-between items-center">
-                            <span className={`${hasUnread ? 'font-extrabold text-black' : 'font-semibold text-gray-700'}`}>
+                            <span className={`${hasUnread ? 'font-extrabold text-black  dark:text-white transition-colors duration-300' : 'font-semibold text-gray-700 dark:text-white transition-colors duration-300'}`}>
                               {user.name}
                             </span>
                           </div>
@@ -577,23 +621,20 @@ export default function ChatPage() {
               {/* SESSÃO 2: MENSAGENS (ELASTICSEARCH) */}
               {searchResults.messages.length > 0 && (
                 <div>
-                  <h5 className="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-3 mt-4 mb-2">Mensagens Encontradas</h5>
+                  <h5 className="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-3 mt-4 mb-2  dark:text-white transition-colors duration-300">Mensagens Encontradas</h5>
                   {searchResults.messages.map((msg) => {
                     const isMe = msg.sender_id === me.id;
                     return (
                       <div 
                         key={`msg-${msg._id || msg.id}`} 
-                        className="cursor-pointer p-3 border-b hover:bg-blue-50 transition-colors"
+                        className="cursor-pointer p-3 border-b transition-colors"
                         onClick={() => {
-                          // Lógica simples: Descobre de quem é a conversa e tenta achá-la nos Recentes para abrir
                           const contactId = isMe ? msg.receiver_id : msg.sender_id;
                           const contact = recentChats.find(u => u.id === contactId);
                           if (contact) {
                             setSelectedUser(contact);
-                            setSearchTerm(''); // Limpa a busca para focar no chat
+                            setSearchTerm('');
                           } else {
-                            // Se for uma mensagem muito antiga de alguém fora dos recentes, 
-                            // seria ideal fazer um api.get(`/users/${contactId}`) aqui.
                             showToast("Esta conversa é antiga e o usuário não está nos seus recentes no momento.", 'error');
                           }
                         }}
@@ -602,11 +643,11 @@ export default function ChatPage() {
                           <span className="text-[10px] font-bold text-blue-600 uppercase">
                             {isMe ? 'Enviada' : 'Recebida'}
                           </span>
-                          <span className="text-[10px] text-gray-400">
+                          <span className="text-[10px] text-gray-400  dark:text-white transition-colors duration-300">
                             {new Date(msg.created_at).toLocaleDateString()}
                           </span>
                         </div>
-                        <p className="text-xs text-gray-700 line-clamp-3 italic">
+                        <p className="text-xs text-gray-700 line-clamp-3 italic  dark:text-white transition-colors duration-300">
                           "{msg.content}"
                         </p>
                       </div>
@@ -617,7 +658,7 @@ export default function ChatPage() {
 
               {/* FEEDBACK DE BUSCA VAZIA */}
               {searchResults.users.length === 0 && searchResults.messages.length === 0 && (
-                <p className="text-xs text-gray-400 text-center mt-6">
+                <p className="text-xs text-gray-400 text-center mt-6  dark:text-white transition-colors duration-300">
                   Nenhum contato ou mensagem encontado.
                 </p>
               )}
@@ -627,15 +668,24 @@ export default function ChatPage() {
       </div>
 
       {/* ÁREA PRINCIPAL DO CHAT */}
-      <div className="flex-1 flex flex-col bg-gray-50 relative">
+      <div className={`flex-1 flex-col bg-gray-50 dark:bg-gray-800 relative transition-colors duration-300 ${!showMobileSidebar ? 'flex' : 'hidden md:flex'}`}>
         {selectedUser ? (
           <div className="flex flex-col h-full">
-            <div className="bg-white p-4 shadow-sm border-b flex items-center">
+            <div className="bg-white p-4 shadow-sm border-b flex items-center dark:bg-gray-800 transition-colors duration-300">
+              {/* Botão de voltar para o mobile*/}
+              <button 
+                onClick={() => setShowMobileSidebar(true)} 
+                className="md:hidden mr-4 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
+              >
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path>
+                </svg>
+              </button>
               <div className="w-10 h-10 bg-blue-500 rounded-full flex items-center justify-center text-white font-bold mr-3">
                 {selectedUser.name.charAt(0).toUpperCase()}
               </div>
               <div>
-                <h3 className="font-bold text-gray-800">{selectedUser.name}</h3>
+                <h3 className="font-bold text-gray-800 dark:text-white transition-colors duration-300">{selectedUser.name}</h3>
               
                 {typingUsers.includes(selectedUser.id) && (
                   <span className="text-xs text-yellow-500">Digitando...</span>
@@ -677,11 +727,11 @@ export default function ChatPage() {
             </div>
 
             {/* Input de Enviar */}
-            <form onSubmit={handleSendMessage} className="bg-white p-4 border-t flex items-center gap-2">
+            <form onSubmit={handleSendMessage} className="bg-white p-4 border-t flex items-center gap-2 dark:bg-gray-800 transition-colors duration-300">
               <input 
                 type="text" 
                 placeholder="Escreva sua mensagem..." 
-                className="flex-1 rounded-full border bg-gray-50 px-4 py-3 text-sm text-black focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="flex-1 rounded-full border bg-gray-50 px-4 py-3 text-sm text-black focus:outline-none focus:ring-2 focus:ring-blue-500 "
                 value={newMessage}
                 onKeyDown={handleTyping}
                 onChange={(e) => setNewMessage(e.target.value)}
@@ -701,46 +751,46 @@ export default function ChatPage() {
 
       {/* --- MODAL DE PERFIL --- */}
       {isProfileModalOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-6 relative animate-fade-in-up">
+        <div className="fixed inset-0 bg-opacity-10 flex items-center justify-center z-50 ">
+          <div className="bg-gray-50 rounded-lg shadow-xl w-full max-w-md p-6 relative animate-fade-in-up  dark:bg-gray-900 transition-colors duration-300">
             
             <button 
               onClick={() => setIsProfileModalOpen(false)}
-              className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"
+              className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 dark:text-white transition-colors duration-300"
             >
               ✕
             </button>
 
-            <h2 className="text-2xl font-bold text-gray-800 mb-6">Meu Perfil</h2>
+            <h2 className="text-2xl font-bold text-gray-800 mb-6 dark:text-white transition-colors duration-300">Meu Perfil</h2>
 
             <form onSubmit={handleUpdateProfile} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Nome</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1 dark:text-white transition-colors duration-300">Nome</label>
                 <input 
                   type="text" 
                   required
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-black focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-black focus:outline-none focus:ring-2 focus:ring-blue-500 dark:text-white transition-colors duration-300"
                   value={profileName}
                   onChange={(e) => setProfileName(e.target.value)}
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">E-mail</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1 dark:text-white transition-colors duration-300">E-mail</label>
                 <input 
                   type="email" 
                   required
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-black focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-black focus:outline-none focus:ring-2 focus:ring-blue-500 dark:text-white transition-colors duration-300"
                   value={profileEmail}
                   onChange={(e) => setProfileEmail(e.target.value)}
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Nova Senha <span className="text-gray-400 text-xs font-normal">(Deixe em branco para não alterar)</span></label>
+                <label className="block text-sm font-medium text-gray-700 mb-1 dark:text-white transition-colors duration-300">Nova Senha <span className="text-gray-400 text-xs font-normal dark:text-gray-300 transition-colors duration-300">(Deixe em branco para não alterar)</span></label>
                 <input 
                   type="password" 
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-black focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-black focus:outline-none focus:ring-2 focus:ring-blue-500 dark:text-white transition-colors duration-300"
                   value={profilePassword}
                   onChange={(e) => setProfilePassword(e.target.value)}
                   placeholder="••••••••"
@@ -760,7 +810,7 @@ export default function ChatPage() {
                   <button 
                     type="button" 
                     onClick={() => setIsProfileModalOpen(false)}
-                    className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-md transition-colors"
+                    className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-700 hover:text-white rounded-md dark:text-white transition-colors duration-300"
                   >
                     Cancelar
                   </button>

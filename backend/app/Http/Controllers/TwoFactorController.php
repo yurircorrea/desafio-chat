@@ -38,6 +38,22 @@ class TwoFactorController extends Controller
     }
 
     /**
+     * Desabilita o 2FA
+     */
+    public function disable(Request $request){
+        $user = $request->user();
+        $google2fa = new Google2FA();
+
+        $google2fa->deleteKey($user->two_factor_secret);
+
+        $user->two_factor_secret = null;
+        $user->two_factor_enabled = false;
+
+        $user->save();
+    }
+
+
+    /**
      * Valida o código de 6 dígitos do app.
      */
     public function confirm(Request $request)

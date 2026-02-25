@@ -23,7 +23,8 @@ class User extends Authenticatable
         'email',
         'password',
         'two_factor_secret',
-        'two_factor_enabled'
+        'two_factor_enabled',
+        'theme'
     ];
 
     /**

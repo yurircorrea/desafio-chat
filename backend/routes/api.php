@@ -29,6 +29,7 @@ Route::middleware('auth:api')->group(function () {
 
     // Rotas para o 2FA Google
     Route::post('/2fa/enable', [TwoFactorController::class, 'enable']);
+    Route::post('/2fa/disable', [TwoFactorController::class, 'disable']);
     Route::post('/2fa/confirm', [TwoFactorController::class, 'confirm']);
 
     // Rotas do Chat

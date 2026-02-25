@@ -21,12 +21,14 @@ class UserController extends Controller
 
         $validated = $request->validate([
             'name' => 'sometimes|string|max:255',
+            'theme' => 'sometimes|string|max:255',
             'email' => 'sometimes|string|email|max:255|unique:users,email,' . $user->id,
             'password' => 'sometimes|string|min:8|confirmed',
         ]);
 
         if ($request->has('name')) $user->name = $validated['name'];
         if ($request->has('email')) $user->email = $validated['email'];
+        if ($request->has('theme')) $user->theme = $validated['theme'];
         if ($request->has('password')) $user->password = Hash::make($validated['password']);
 
         $user->save();
