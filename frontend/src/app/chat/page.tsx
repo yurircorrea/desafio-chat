@@ -33,12 +33,16 @@ export default function ChatPage() {
   const [typingUsers, setTypingUsers] = useState<number[]>([]);
   const [recentChats, setRecentChats] = useState<User[]>([]);
   const typingTimeoutsRef = useRef<{ [key: number]: NodeJS.Timeout }>({});  
-  const messageCache = useRef<{ [key: string]: Message[] }>({});
+  const messageCache = useRef<{ 
+    [key: string]: { messages: Message[], page: number, hasMore: boolean } 
+  }>({});
+  const chatBoxRef = useRef<HTMLDivElement>(null);
 
   
   const [messages, setMessages] = useState<any[]>([]);
   const [newMessage, setNewMessage] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesMiddleRef = useRef<HTMLDivElement>(null);
   const selectedUserRef = useRef<User | null>(null);
 
   // Mantém o Ref sempre atualizado com o usuário selecionado, SEM causar re-renders.
@@ -46,12 +50,29 @@ export default function ChatPage() {
     selectedUserRef.current = selectedUser;
   }, [selectedUser]);
 
-  // Monitora a tela para inserir novas mensagens no cache do frontend
+  // Monitora a tela para atualizar as mensagens no cache do frontend
   useEffect(() => {
     if (selectedUserRef.current) {
-      messageCache.current[selectedUserRef.current.id] = [...messages];
+      const userId = selectedUserRef.current.id;
+      const existingCache = messageCache.current[userId];
+
+      messageCache.current[userId] = {
+        page: existingCache?.page || 1,
+        hasMore: existingCache?.hasMore || false,
+        
+        messages: [...messages] 
+      };
     }
   }, [messages]);
+
+
+  // Monitora o scroll infinito nas mensagens
+  const handleScroll = () => {
+    if (chatBoxRef.current?.scrollTop === 0) {
+      fetchMoreMessages();
+      messagesMiddleRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
 
   // Carrega o usuário logado e as conversas recentes.
   useEffect(() => {
@@ -83,9 +104,11 @@ export default function ChatPage() {
   useEffect(() => {
     if (!selectedUser) return;
 
-    if (messageCache.current[selectedUser.id]) {
+    const cachedData = messageCache.current[selectedUser.id];
+
+    if (cachedData) {
       // Joga na tela instantaneamente, sem loadings!
-      setMessages(messageCache.current[selectedUser.id]);
+      setMessages(cachedData.messages);
       
       api.post(`/messages/read/${selectedUser.id}`).catch(err => console.error(err));
       setRecentChats(prev => prev.map(u => u.id === selectedUser.id ? { ...u, unread_count: 0 } : u));
@@ -95,9 +118,17 @@ export default function ChatPage() {
 
     setMessages([]);
     
-    api.get(`/messages/${selectedUser.id}`)
+    api.get(`/messages/${selectedUser.id}?page=1`)
       .then(res => {
-        setMessages(Array.isArray(res.data) ? res.data : []);
+        const fetchedMessages = Array.isArray(res.data.data) ? res.data.data.reverse() : [];
+        setMessages(fetchedMessages);
+
+        messageCache.current[selectedUser.id] = {
+          messages: fetchedMessages,
+          page: 1,
+          hasMore: res.data.current_page < res.data.last_page
+        };
+
         api.post(`/messages/read/${selectedUser.id}`).catch(err => console.error(err));
 
         setRecentChats(prevUsers => prevUsers.map(u => 
@@ -109,6 +140,42 @@ export default function ChatPage() {
         setMessages([]); // Em caso de erro, garante que a tela não quebre
       });
   }, [selectedUser]);
+
+  // Função para buscar mensagens antigas (Acionada pelo Scroll)
+  const fetchMoreMessages = async () => {
+    if (!selectedUser) return;
+
+    const currentCache = messageCache.current[selectedUser.id];
+    
+    // Se não tem cache inicial ou se o Laravel disse que as páginas acabaram, aborta!
+    if (!currentCache || !currentCache.hasMore) return;
+
+    // Descobre qual é a próxima página
+    const nextPage = currentCache.page + 1;
+
+    try {
+      const res = await api.get(`/messages/${selectedUser.id}?page=${nextPage}`);
+      
+      // Prepara as mensagens antigas
+      const olderMessages = Array.isArray(res.data.data) ? res.data.data.reverse() : [];
+      const hasMoreData = res.data.current_page < res.data.last_page;
+
+      setMessages(prev => {
+        const updatedMessages = [...olderMessages, ...prev];
+        
+        // Atualiza a memória do cache 
+        messageCache.current[selectedUser.id] = {
+          messages: updatedMessages,
+          page: nextPage,
+          hasMore: hasMoreData
+        };
+
+        return updatedMessages;
+      });
+    } catch (err) {
+      console.error("Erro ao carregar mensagens antigas:", err);
+    }
+  };
 
   // Ouve os WebSockets para receber mensagens, confirmações de leitura ou avisos de contato online.
   useEffect(() => {
@@ -146,8 +213,8 @@ export default function ChatPage() {
         if (messageCache.current[contactId]) {
           const realMsgId = msg.id || msg._id;
 
-          if (!messageCache.current[contactId].some(m => (m.sender_id || m.sender_id) === realMsgId)) {
-            messageCache.current[contactId].push(msg);
+          if (!messageCache.current[contactId].messages.some(m => (m.sender_id || m.sender_id) === realMsgId)) {
+            messageCache.current[contactId].messages.push(msg);
           }
         }
         
@@ -226,6 +293,8 @@ export default function ChatPage() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
+
+
 
   // Função para enviar uma mensagem.
   const handleSendMessage = async (e: React.FormEvent) => {
@@ -458,7 +527,8 @@ export default function ChatPage() {
             </div>
             
             {/* Histórico de Mensagens. */}
-            <div className="flex-1 p-4 overflow-y-auto flex flex-col space-y-3">
+            <div className="flex-1 p-4 overflow-y-auto flex flex-col space-y-3" onScroll={handleScroll} ref={chatBoxRef}>
+              <div ref={messagesMiddleRef} />
               {(messages?.length || 0) === 0 ? (
                 <p className="text-center text-gray-400 mt-10">Diga um oi para começar a conversa!</p>
               ) : (

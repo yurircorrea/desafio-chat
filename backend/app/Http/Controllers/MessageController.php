@@ -80,8 +80,8 @@ class MessageController extends Controller
             $query->where('sender_id', $contactId)
                   ->where('receiver_id', $my_id);
         })
-        ->orderBy('created_at', 'asc')
-        ->get();
+        ->orderBy('created_at', 'desc')
+        ->paginate(20);
 
         return response()->json($messages);
     }    
