@@ -24,7 +24,6 @@ interface Message {
 }
 
 export default function ChatPage() {
-  //Estados para a listagem de conversas:
   const router = useRouter();
   const [me, setMe] = useState<User | null>(null);
   const [onlineUsers, setOnlineUsers] = useState<number[]>([]);
@@ -35,7 +34,6 @@ export default function ChatPage() {
   const typingTimeoutsRef = useRef<{ [key: number]: NodeJS.Timeout }>({});  
   const [recentChats, setRecentChats] = useState<User[]>([]);
   
-  // Estados para o chat:
   const [messages, setMessages] = useState<any[]>([]);
   const [newMessage, setNewMessage] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -122,24 +120,27 @@ export default function ChatPage() {
       // Reordena os chats de acordo com os mais recentes se uma nova mensagem chega e atualiza a quantidade de novas mensagens.
       setRecentChats(prevUsers => {
         const usersCopy = [...prevUsers];
-        
         const contactId = msg.sender_id === me?.id ? msg.receiver_id : msg.sender_id;
         const userIndex = usersCopy.findIndex(u => u.id === contactId);
 
         if (userIndex > -1) {
           const chatUserClone = { ...usersCopy[userIndex] };
-          
           usersCopy.splice(userIndex, 1);
-          
           chatUserClone.latest_message = msg.content;
           
           if (msg.sender_id !== me?.id && (!currentSelected || currentSelected.id !== msg.sender_id)) {
             chatUserClone.unread_count = (chatUserClone.unread_count || 0) + 1;
           }
           usersCopy.unshift(chatUserClone);
+          
+          return usersCopy; 
+        } else {         
+          api.get('/conversations').then(res => {
+             setRecentChats(res.data);
+          });
+          
+          return prevUsers;
         }
-        
-        return usersCopy;
       });
     });
 
@@ -203,6 +204,7 @@ export default function ChatPage() {
 
     const content = newMessage;
     setNewMessage(''); // Limpa o input instantaneamente para melhor UX.
+    setSearchTerm(''); // Limpa a barra de pesquisa.
 
     // Pega o ID da conexão do WebSocket
     const echo = getEcho(); 
@@ -244,10 +246,21 @@ export default function ChatPage() {
           const contactId = msg.sender_id === me.id ? msg.receiver_id : msg.sender_id;
           const userIndex = usersCopy.findIndex(u => u.id === contactId);
 
+          // Não tem conversa com o contato
           if (userIndex > -1) {
             const [chatUser] = usersCopy.splice(userIndex, 1);
             chatUser.latest_message = msg.content;
             usersCopy.unshift(chatUser);
+          }else {
+            // Primeira conversa
+            if (selectedUser) {
+              const newUserChat = {
+                ...selectedUser,
+                latest_message: msg.content,
+                unread_count: 0
+              };
+              usersCopy.unshift(newUserChat);
+            }
           }
           return usersCopy;
         });
