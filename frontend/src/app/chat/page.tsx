@@ -16,7 +16,8 @@ interface User {
 }
 
 interface Message {
-  _id: string;
+  _id?: string;        // Opcional: Vem do MongoDB
+  id?: string | number; // Opcional: Vem do ElasticSearch / Laravel
   sender_id: number;
   receiver_id: number;
   content: string;
@@ -28,7 +29,7 @@ export default function ChatPage() {
   const [me, setMe] = useState<User | null>(null);
   const [onlineUsers, setOnlineUsers] = useState<number[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
-  const [searchResults, setSearchResults] = useState<User[]>([]);
+  const [searchResults, setSearchResults] = useState<{users: User[], messages: Message[]}>({ users: [], messages: [] });
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [typingUsers, setTypingUsers] = useState<number[]>([]);
   const [recentChats, setRecentChats] = useState<User[]>([]);
@@ -88,14 +89,20 @@ export default function ChatPage() {
     });
   }, []);
 
-  // Busca de contatos (com debounce).
+  // Busca global (com debounce).
   useEffect(() => {
     if (searchTerm.length < 3) {
-      setSearchResults([]);
+      setSearchResults({ users: [], messages: [] });
       return;
     }
     const delay = setTimeout(() => {
-      api.get(`/users/search?q=${searchTerm}`).then(res => setSearchResults(res.data.data));
+      api.get(`/search?q=${searchTerm}`).then(res => {
+        // Agora nós extraímos as duas listas da resposta da API
+        setSearchResults({
+          users: res.data.users || [],
+          messages: res.data.messages || []
+        });
+      });
     }, 500);
     return () => clearTimeout(delay);
   }, [searchTerm]);
@@ -396,7 +403,7 @@ export default function ChatPage() {
           <button onClick={() => { Cookies.remove('token'); router.push('/login'); }} className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded">Sair</button>
         </div>
         <div className="p-4 border-b">
-          <input type="text" placeholder="Buscar usuário..." className="w-full rounded-full border bg-gray-50 px-4 py-2 text-sm text-black focus:outline-none focus:ring-2 focus:ring-blue-500" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+          <input type="text" placeholder="Buscar usuário ou mensagens..." className="w-full rounded-full border bg-gray-50 px-4 py-2 text-sm text-black focus:outline-none focus:ring-2 focus:ring-blue-500" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
         </div>
         
         {/* Resultados da Pesquisa ou Conversas Recentes */}
@@ -460,50 +467,91 @@ export default function ChatPage() {
             }
           )}
 
-          {/* Se estiver buscando, mostra os resultados. */}
-          {searchTerm.length >= 3 && searchResults.map((user) => 
-            {
-              // Verifica se o usuário está online
-              const isOnline = onlineUsers.includes(user.id);
+          {/* Se estiver buscando, mostra os resultados divididos. */}
+          {searchTerm.length >= 3 && (
+            <div className="space-y-4 pb-4">
+              
+              {/* SESSÃO 1: CONTATOS */}
+              {searchResults.users.length > 0 && (
+                <div>
+                  <h5 className="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-3 mb-2">Contatos Encontrados</h5>
+                  {searchResults.users.map((user) => {
+                    const isOnline = onlineUsers.includes(user.id);
+                    const isTyping = typingUsers.includes(user.id);
+                    const hasUnread = user.unread_count > 0;
 
-              // Verifica se o usuário está digitando
-              const isTyping = typingUsers.includes(user.id);
-
-              // Verifica se tem mensagem não lida
-              const hasUnread = user.unread_count > 0;
-
-              return (
-                <div key={user.id} onClick={() => setSelectedUser(user)} className="cursor-pointer p-3 border-b flex items-center gap-3">
-                  {/* Container da foto + bolinha */}
-                  <div className="relative">
-                    <div className="w-10 h-10 bg-gray-300 rounded-full flex items-center justify-center font-bold">
-                      {user.name.charAt(0)}
-                    </div>
-                
-                    {isOnline && (
-                      <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 border-2 border-white rounded-full"></div>
-                    )}
-                  </div>
-
-                  {/* Marcações de online, digitando, e última mensagem trocada */}
-
-                  <div className="flex-1 overflow-hidden">
-                    <div className="flex justify-between items-center">
-                      <span className={`${hasUnread ? 'font-extrabold text-black' : 'font-semibold text-gray-700'}`}>
-                        {user.name}
-                      </span>
-                      
-                      {hasUnread && (
-                        <span className="bg-blue-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">
-                          {user.unread_count}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
+                    return (
+                      <div key={`user-${user.id}`} onClick={() => setSelectedUser(user)} className="cursor-pointer p-3 border-b flex items-center gap-3 hover:bg-gray-50">
+                        <div className="relative">
+                          <div className="w-10 h-10 bg-gray-300 rounded-full flex items-center justify-center font-bold">
+                            {user.name.charAt(0)}
+                          </div>
+                          {isOnline && (
+                            <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 border-2 border-white rounded-full"></div>
+                          )}
+                        </div>
+                        <div className="flex-1 overflow-hidden">
+                          <div className="flex justify-between items-center">
+                            <span className={`${hasUnread ? 'font-extrabold text-black' : 'font-semibold text-gray-700'}`}>
+                              {user.name}
+                            </span>
+                          </div>
+                          {isTyping && <p className="text-xs text-green-500 italic animate-pulse">digitando...</p>}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            }
+              )}
+
+              {/* SESSÃO 2: MENSAGENS (ELASTICSEARCH) */}
+              {searchResults.messages.length > 0 && (
+                <div>
+                  <h5 className="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-3 mt-4 mb-2">Mensagens Encontradas</h5>
+                  {searchResults.messages.map((msg) => {
+                    const isMe = msg.sender_id === me.id;
+                    return (
+                      <div 
+                        key={`msg-${msg._id || msg.id}`} 
+                        className="cursor-pointer p-3 border-b hover:bg-blue-50 transition-colors"
+                        onClick={() => {
+                          // Lógica simples: Descobre de quem é a conversa e tenta achá-la nos Recentes para abrir
+                          const contactId = isMe ? msg.receiver_id : msg.sender_id;
+                          const contact = recentChats.find(u => u.id === contactId);
+                          if (contact) {
+                            setSelectedUser(contact);
+                            setSearchTerm(''); // Limpa a busca para focar no chat
+                          } else {
+                            // Se for uma mensagem muito antiga de alguém fora dos recentes, 
+                            // seria ideal fazer um api.get(`/users/${contactId}`) aqui.
+                            alert("Esta conversa é antiga e o usuário não está nos seus recentes no momento.");
+                          }
+                        }}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-[10px] font-bold text-blue-600 uppercase">
+                            {isMe ? 'Enviada' : 'Recebida'}
+                          </span>
+                          <span className="text-[10px] text-gray-400">
+                            {new Date(msg.created_at).toLocaleDateString()}
+                          </span>
+                        </div>
+                        <p className="text-xs text-gray-700 line-clamp-3 italic">
+                          "{msg.content}"
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* FEEDBACK DE BUSCA VAZIA */}
+              {searchResults.users.length === 0 && searchResults.messages.length === 0 && (
+                <p className="text-xs text-gray-400 text-center mt-6">
+                  Nenhum contato ou mensagem encontado.
+                </p>
+              )}
+            </div>
           )}
         </div>
       </div>

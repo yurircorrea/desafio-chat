@@ -8,6 +8,7 @@ use App\Http\Controllers\TwoFactorController;
 use App\Http\Controllers\MessageController;
 use App\Http\Controllers\ConversationController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\SearchController;
 use App\Models\Message;
 use App\Models\User;
 
@@ -23,7 +24,6 @@ Route::middleware('auth:api')->group(function () {
     });
 
     // Rotas de Usuário
-    Route::get('/users/search', [UserController::class, 'search']);
     Route::put('/user', [UserController::class, 'update']);
     Route::delete('/user', [UserController::class, 'destroy']);
 
@@ -36,8 +36,8 @@ Route::middleware('auth:api')->group(function () {
     Route::get('/messages/{contactId}', [MessageController::class, 'getHistory']);
     Route::post('/messages/read/{sender_id}', [MessageController::class, 'markAsRead']);
 
-    //Rotas de Busca de Mensagens
-    Route::get('/searchmessages', [MessageController::class, 'search']);
+    //Rotas de Busca
+    Route::get('/search', [SearchController::class, 'search']);
     Route::get('/conversations', [ConversationController::class, 'getConversations']);
     
 });

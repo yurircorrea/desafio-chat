@@ -26,13 +26,14 @@ class ElasticsearchService
     {
         $params = [
             'index' => 'chat_messages',
-            'id'    => (string) $message->_id,
-            'refresh' => true,
-            'body'  => [
-                'sender_id'   => (int) $message->sender_id,
+            'id' => (string) ($message->id ?? $message->_id), 
+            'body' => [
+                'content' => $message->content, 
+                
+                'sender_id' => (int) $message->sender_id,
                 'receiver_id' => (int) $message->receiver_id,
-                'content'     => $message->content,
-                'created_at'  => $message->created_at->toIso8601String()
+                
+                'created_at'  => $message->created_at->toIso8601String(), 
             ]
         ];
 
@@ -49,11 +50,13 @@ class ElasticsearchService
             'body'  => [
                 'query' => [
                     'bool' => [
-                        // O 'must' é para a busca textual (com score de relevância).
                         'must' => [
-                            ['match' => ['content' => $query]]
+                            [
+                                'wildcard' => [
+                                    'content' => '*' . $query . '*'
+                                ]
+                            ]
                         ],
-                        // O 'filter' é para correspondências exatas (sim/não) e é mais performático.
                         'filter' => [
                             ['bool' => [
                                 'should' => [

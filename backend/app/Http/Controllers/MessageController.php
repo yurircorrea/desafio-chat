@@ -31,6 +31,9 @@ class MessageController extends Controller
 
         $message = Message::find($message->id);
 
+        //Indexa no ElasticSearch
+        app(ElasticSearchService::class)->indexMessage($message);
+    
         //Invalidação do cache das conversas recentes
         Cache::forget('recent_chats_user_' . auth()->id());
         Cache::forget('recent_chats_user_' . $request->receiver_id);
