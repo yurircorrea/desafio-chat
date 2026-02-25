@@ -830,7 +830,7 @@ export default function ChatPage() {
 
       {/* --- TOAST (FLUTUANTE) --- */}
       {toast && (
-        <div className={`fixed bottom-6 right-6 z-[60] px-6 py-3 rounded-lg shadow-2xl text-white font-semibold flex items-center gap-3 transition-all duration-300 animate-bounce ${
+        <div className={`fixed bottom-6 right-6 z-60 px-6 py-3 rounded-lg shadow-2xl text-white font-semibold flex items-center gap-3 transition-all duration-300 animate-bounce ${
           toast.type === 'success' ? 'bg-green-600' : 'bg-red-600'
         }`}>
           <span>{toast.type === 'success' ? '✅' : '⚠️'}</span>
