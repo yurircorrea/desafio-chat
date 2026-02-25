@@ -31,8 +31,10 @@ export default function ChatPage() {
   const [searchResults, setSearchResults] = useState<User[]>([]);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [typingUsers, setTypingUsers] = useState<number[]>([]);
-  const typingTimeoutsRef = useRef<{ [key: number]: NodeJS.Timeout }>({});  
   const [recentChats, setRecentChats] = useState<User[]>([]);
+  const typingTimeoutsRef = useRef<{ [key: number]: NodeJS.Timeout }>({});  
+  const messageCache = useRef<{ [key: string]: Message[] }>({});
+
   
   const [messages, setMessages] = useState<any[]>([]);
   const [newMessage, setNewMessage] = useState('');
@@ -43,6 +45,13 @@ export default function ChatPage() {
   useEffect(() => {
     selectedUserRef.current = selectedUser;
   }, [selectedUser]);
+
+  // Monitora a tela para inserir novas mensagens no cache do frontend
+  useEffect(() => {
+    if (selectedUserRef.current) {
+      messageCache.current[selectedUserRef.current.id] = [...messages];
+    }
+  }, [messages]);
 
   // Carrega o usuário logado e as conversas recentes.
   useEffect(() => {
@@ -73,6 +82,18 @@ export default function ChatPage() {
   // Carrega o histórico de mensagens quando seleciona um contato.
   useEffect(() => {
     if (!selectedUser) return;
+
+    if (messageCache.current[selectedUser.id]) {
+      // Joga na tela instantaneamente, sem loadings!
+      setMessages(messageCache.current[selectedUser.id]);
+      
+      api.post(`/messages/read/${selectedUser.id}`).catch(err => console.error(err));
+      setRecentChats(prev => prev.map(u => u.id === selectedUser.id ? { ...u, unread_count: 0 } : u));
+      
+      return;
+    }
+
+    setMessages([]);
     
     api.get(`/messages/${selectedUser.id}`)
       .then(res => {
@@ -121,6 +142,15 @@ export default function ChatPage() {
       setRecentChats(prevUsers => {
         const usersCopy = [...prevUsers];
         const contactId = msg.sender_id === me?.id ? msg.receiver_id : msg.sender_id;
+
+        if (messageCache.current[contactId]) {
+          const realMsgId = msg.id || msg._id;
+
+          if (!messageCache.current[contactId].some(m => (m.sender_id || m.sender_id) === realMsgId)) {
+            messageCache.current[contactId].push(msg);
+          }
+        }
+        
         const userIndex = usersCopy.findIndex(u => u.id === contactId);
 
         if (userIndex > -1) {
