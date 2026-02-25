@@ -1,0 +1,97 @@
+services:
+  #PostgreSQL
+  postgres:
+    image: postgres:15-alpine
+    container_name: chat_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: nu9ewwzwwy&/yWzm
+      POSTGRES_DB: chat_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  #MongoDB
+  mongodb:
+    image: mongo:6
+    container_name: chat_mongo
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: nu9ewwzwwy&/yWzm
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodata:/data/db
+
+  #Redis
+  redis:
+    image: redis:7-alpine
+    container_name: chat_redis
+    restart: always
+    ports:
+      - "6379:6379"
+
+  #Elasticsearch
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.1
+    container_name: chat_elasticsearch
+    restart: always
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m" #Limite de memória
+    ports:
+      - "9200:9200"
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: chat_backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - postgres
+      - redis
+    environment:
+      - PHP_CLI_SERVER_WORKERS=5
+    command: php artisan serve --host=0.0.0.0 --port=8000
+
+  reverb:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: chat_reverb
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - redis
+      - backend
+    command: php artisan reverb:start --host=0.0.0.0 --port=8080 --debug
+
+  queue_worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: chat_queue_worker
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - redis
+      - postgres
+      - mongodb
+    command: php artisan queue:work redis --sleep=3 --tries=3
+
+volumes:
+  pgdata:
+  mongodata:
+  esdata:

@@ -1,0 +1,471 @@
+'use client';
+
+import { useEffect, useState, useRef } from 'react';
+import { useRouter } from 'next/navigation';
+import api from '@/lib/api';
+import { getEcho } from '@/lib/echo';
+import Cookies from 'js-cookie';
+
+interface User {
+  id: number;
+  name: string;
+  email: string;
+  latest_message: string | null;
+  unread_count: number;
+  last_activity: Date;
+}
+
+interface Message {
+  _id: string;
+  sender_id: number;
+  receiver_id: number;
+  content: string;
+  created_at: string;
+}
+
+export default function ChatPage() {
+  //Estados para a listagem de conversas:
+  const router = useRouter();
+  const [me, setMe] = useState<User | null>(null);
+  const [onlineUsers, setOnlineUsers] = useState<number[]>([]);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [searchResults, setSearchResults] = useState<User[]>([]);
+  const [selectedUser, setSelectedUser] = useState<User | null>(null);
+  const [typingUsers, setTypingUsers] = useState<number[]>([]);
+  const typingTimeoutsRef = useRef<{ [key: number]: NodeJS.Timeout }>({});  
+  const [recentChats, setRecentChats] = useState<User[]>([]);
+  
+  // Estados para o chat:
+  const [messages, setMessages] = useState<any[]>([]);
+  const [newMessage, setNewMessage] = useState('');
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const selectedUserRef = useRef<User | null>(null);
+
+  // Mantém o Ref sempre atualizado com o usuário selecionado, SEM causar re-renders.
+  useEffect(() => {
+    selectedUserRef.current = selectedUser;
+  }, [selectedUser]);
+
+  // Carrega o usuário logado e as conversas recentes.
+  useEffect(() => {
+    const token = Cookies.get('token');
+    if (!token) return router.push('/login');
+
+    api.get('/user').then(res => {
+      setMe(res.data);
+      api.get('/conversations').then(convRes => setRecentChats(convRes.data));
+    }).catch(() => {
+      Cookies.remove('token');
+      router.push('/login');
+    });
+  }, []);
+
+  // Busca de contatos (com debounce).
+  useEffect(() => {
+    if (searchTerm.length < 3) {
+      setSearchResults([]);
+      return;
+    }
+    const delay = setTimeout(() => {
+      api.get(`/users/search?q=${searchTerm}`).then(res => setSearchResults(res.data.data));
+    }, 500);
+    return () => clearTimeout(delay);
+  }, [searchTerm]);
+
+  // Carrega o histórico de mensagens quando seleciona um contato.
+  useEffect(() => {
+    if (!selectedUser) return;
+    
+    api.get(`/messages/${selectedUser.id}`)
+      .then(res => {
+        setMessages(Array.isArray(res.data) ? res.data : []);
+        api.post(`/messages/read/${selectedUser.id}`).catch(err => console.error(err));
+
+        setRecentChats(prevUsers => prevUsers.map(u => 
+          u.id === selectedUser.id ? { ...u, unread_count: 0 } : u
+        ));
+      })
+      .catch(err => {
+        console.error("Erro ao buscar histórico:", err);
+        setMessages([]); // Em caso de erro, garante que a tela não quebre
+      });
+  }, [selectedUser]);
+
+  // Ouve os WebSockets para receber mensagens, confirmações de leitura ou avisos de contato online.
+  useEffect(() => {
+    if (!me) return;
+
+    const echo = getEcho();
+    if (!echo) return;
+
+    const channel = echo.private(`chat.${me.id}`);
+
+    //Escuta o canal de mensagens enviadas para o usuário logado.
+    channel.listen('.message.sent', (e: any) => {
+      const msg = e.message;
+      if (String(msg.sender_id) === String(me?.id)) {  //Verifica se o eco recebido é do próprio usuário
+        return;
+      }
+      const currentSelected = selectedUserRef.current;
+
+      // Se a mensagem for da conversa ATUAL, joga na tela grande e não soma como mensagem não-lida.
+      if (currentSelected && (msg.sender_id === currentSelected.id || msg.receiver_id === currentSelected.id)) {
+        setMessages(prev => {
+          const realMsgId = msg.id || msg._id; 
+          
+          if (prev.some(m => (m.id || m._id) === realMsgId)) return prev;
+          
+          return [...prev, msg];
+        });
+      }
+
+      // Reordena os chats de acordo com os mais recentes se uma nova mensagem chega e atualiza a quantidade de novas mensagens.
+      setRecentChats(prevUsers => {
+        const usersCopy = [...prevUsers];
+        
+        const contactId = msg.sender_id === me?.id ? msg.receiver_id : msg.sender_id;
+        const userIndex = usersCopy.findIndex(u => u.id === contactId);
+
+        if (userIndex > -1) {
+          const chatUserClone = { ...usersCopy[userIndex] };
+          
+          usersCopy.splice(userIndex, 1);
+          
+          chatUserClone.latest_message = msg.content;
+          
+          if (msg.sender_id !== me?.id && (!currentSelected || currentSelected.id !== msg.sender_id)) {
+            chatUserClone.unread_count = (chatUserClone.unread_count || 0) + 1;
+          }
+          usersCopy.unshift(chatUserClone);
+        }
+        
+        return usersCopy;
+      });
+    });
+
+    // Escuta o canal de confirmação de leitura das mensagens enviadas pelo usuário.
+    channel.listen('.messages.read', (e: any) => {
+      setMessages(prev => prev.map(msg => {
+        if (msg.sender_id === me?.id && msg.receiver_id === e.receiverId) {
+          return { ...msg, is_read: true };
+        }
+        return msg;
+      }));
+    });
+
+    // Inscreve, escuta ou deixa o canal de usuários que estão online e o canal dos contatos que estão digitando.
+    // A notificação de digitando vem através de um Whisper.
+    const presenceChannel = echo.join('online');
+    presenceChannel
+      .here((users: any[]) => {
+        setOnlineUsers(users.map(u => u.id));
+      })
+      .joining((user: any) => {
+        setOnlineUsers(prev => [...prev, user.id]);
+      })
+      .leaving((user: any) => {
+        setOnlineUsers(prev => prev.filter(id => id !== user.id));
+      }).listenForWhisper('typing', (e: any) => {
+        if (e.to === me.id) {
+          const typerId = e.from;
+          setTypingUsers(prev => {
+            if (!prev.includes(typerId)) return [...prev, typerId];
+            return prev;
+          });
+
+          if (typingTimeoutsRef.current[typerId]) {
+            clearTimeout(typingTimeoutsRef.current[typerId]);
+          }
+
+          typingTimeoutsRef.current[typerId] = setTimeout(() => {
+            setTypingUsers(prev => prev.filter(id => id !== typerId));
+            delete typingTimeoutsRef.current[typerId]; // Limpa a memória
+          }, 2000);
+        }
+      });      ;
+
+    return () => {
+      channel.stopListening('.message.sent');
+      echo.leave(`chat.${me.id}`);
+      echo.leave('online');
+    };
+  }, [me]);
+
+  // Rola o chat para o final sempre que uma nova mensagem chega.
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  // Função para enviar uma mensagem.
+  const handleSendMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMessage.trim() || !selectedUser || !me) return;
+
+    const content = newMessage;
+    setNewMessage(''); // Limpa o input instantaneamente para melhor UX.
+
+    // Pega o ID da conexão do WebSocket
+    const echo = getEcho(); 
+    const socketId = echo ? echo.socketId() : '';
+
+    // Cria a mensagem temporária.
+    const tempId = Date.now().toString();
+    const tempMsg: Message = {
+      _id: tempId,
+      sender_id: me.id,
+      receiver_id: selectedUser.id,
+      content: content,
+      created_at: new Date().toISOString()
+    };
+    
+    // Joga na tela
+    setMessages(prev => [...prev, tempMsg]);
+
+    try {
+      // Envia para a API anexando o cabeçalho X-Socket-ID.
+      await api.post('/messages', {
+        receiver_id: selectedUser.id,
+        content: content
+      }, {
+        headers: {
+          'X-Socket-ID': socketId
+        }
+      })
+      .then(res => {
+        const msg = res.data;
+
+        setMessages(prev => 
+          prev.map(m => m._id === tempId ? msg : m)
+        );
+
+        // Reordenação da lista lateral.
+        setRecentChats(prevUsers => {
+          const usersCopy = [...prevUsers];
+          const contactId = msg.sender_id === me.id ? msg.receiver_id : msg.sender_id;
+          const userIndex = usersCopy.findIndex(u => u.id === contactId);
+
+          if (userIndex > -1) {
+            const [chatUser] = usersCopy.splice(userIndex, 1);
+            chatUser.latest_message = msg.content;
+            usersCopy.unshift(chatUser);
+          }
+          return usersCopy;
+        });
+      });
+    } catch (error) {
+      console.error("Erro ao enviar", error);
+      
+      // Se a API der erro ou cair a internet, tira a mensagem da tela.
+      setMessages(prev => prev.filter(m => m._id !== tempId));
+    }
+  };
+
+  // Envia um Whisper sempre que o usuário estiver digitando em alguma conversa.
+  const handleTyping = () => {
+    if (!selectedUserRef.current || !me) return;
+    const echo = getEcho();
+    if (echo) {
+      echo.join('online').whisper('typing', {
+        from: me.id,
+        to: selectedUserRef.current.id
+      });
+    }
+  };
+
+  if (!me) return <div className="flex h-screen items-center justify-center bg-gray-900 text-white">Carregando painel de controle...</div>;
+
+  return (
+    <div className="flex h-screen bg-gray-100 font-sans">
+      {/* SIDEBAR */}
+      <div className="w-1/3 border-r bg-white flex flex-col">
+        <div className="bg-gray-800 p-4 text-white flex justify-between items-center">
+          <span className="font-bold truncate">{me.name}</span>
+          <button onClick={() => { Cookies.remove('token'); router.push('/login'); }} className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded">Sair</button>
+        </div>
+        <div className="p-4 border-b">
+          <input type="text" placeholder="Buscar usuário..." className="w-full rounded-full border bg-gray-50 px-4 py-2 text-sm text-black focus:outline-none focus:ring-2 focus:ring-blue-500" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+        </div>
+        
+        {/* Resultados da Pesquisa ou Conversas Recentes */}
+        <div className="flex-1 overflow-y-auto p-2">
+          
+          {/* Título dinâmico: mostra "Resultados" se estiver buscando, senão "Recentes" */}
+          <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2 px-2 mt-4">
+            {searchTerm.length >= 3 ? 'Resultados da Busca' : 'Conversas Recentes'}
+          </h4>
+
+          {/* Se não estiver buscando, mostra os recentes. */}
+          {searchTerm.length < 3 && recentChats.map((user) => 
+            {
+              // Verifica se o usuário está online
+              const isOnline = onlineUsers.includes(user.id);
+
+              // Verifica se o usuário está digitando
+              const isTyping = typingUsers.includes(user.id);
+
+              // Verifica se tem mensagem não lida
+              const hasUnread = user.unread_count > 0;
+
+              return (
+                <div key={user.id} onClick={() => setSelectedUser(user)} className="cursor-pointer p-3 border-b flex items-center gap-3">
+                  {/* Container da foto + indicador de online */}
+                  <div className="relative">
+                    <div className="w-10 h-10 bg-gray-300 rounded-full flex items-center justify-center font-bold">
+                      {user.name.charAt(0)}
+                    </div>
+
+                  {/* Marcações de online, digitando, e última mensagem trocada */}
+                    {isOnline && (
+                      <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 border-2 border-white rounded-full"></div>
+                    )}
+                  </div>
+
+                  <div className="flex-1 overflow-hidden">
+                    <div className="flex justify-between items-center">
+                      <span className={`${hasUnread ? 'font-extrabold text-black' : 'font-semibold text-gray-700'}`}>
+                        {user.name}
+                      </span>
+                      
+                      {hasUnread && (
+                        <span className="bg-blue-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">
+                          {user.unread_count}
+                        </span>
+                      )}
+                    </div>
+                    
+                    {isTyping ? (
+                      <p className="text-xs text-green-500 italic animate-pulse">digitando...</p>
+                    ) : (
+                      <p className={`text-xs truncate ${hasUnread ? 'font-bold text-black' : 'text-gray-500'}`}>
+                        {user.latest_message}
+                      </p>
+                    )}
+                  </div>
+                
+                </div>
+              );
+            }
+          )}
+
+          {/* Se estiver buscando, mostra os resultados. */}
+          {searchTerm.length >= 3 && searchResults.map((user) => 
+            {
+              // Verifica se o usuário está online
+              const isOnline = onlineUsers.includes(user.id);
+
+              // Verifica se o usuário está digitando
+              const isTyping = typingUsers.includes(user.id);
+
+              // Verifica se tem mensagem não lida
+              const hasUnread = user.unread_count > 0;
+
+              return (
+                <div key={user.id} onClick={() => setSelectedUser(user)} className="cursor-pointer p-3 border-b flex items-center gap-3">
+                  {/* Container da foto + bolinha */}
+                  <div className="relative">
+                    <div className="w-10 h-10 bg-gray-300 rounded-full flex items-center justify-center font-bold">
+                      {user.name.charAt(0)}
+                    </div>
+                
+                    {isOnline && (
+                      <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 border-2 border-white rounded-full"></div>
+                    )}
+                  </div>
+
+                  {/* Marcações de online, digitando, e última mensagem trocada */}
+
+                  <div className="flex-1 overflow-hidden">
+                    <div className="flex justify-between items-center">
+                      <span className={`${hasUnread ? 'font-extrabold text-black' : 'font-semibold text-gray-700'}`}>
+                        {user.name}
+                      </span>
+                      
+                      {hasUnread && (
+                        <span className="bg-blue-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">
+                          {user.unread_count}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                </div>
+              );
+            }
+          )}
+        </div>
+      </div>
+
+      {/* ÁREA PRINCIPAL DO CHAT */}
+      <div className="flex-1 flex flex-col bg-gray-50 relative">
+        {selectedUser ? (
+          <div className="flex flex-col h-full">
+            <div className="bg-white p-4 shadow-sm border-b flex items-center">
+              <div className="w-10 h-10 bg-blue-500 rounded-full flex items-center justify-center text-white font-bold mr-3">
+                {selectedUser.name.charAt(0).toUpperCase()}
+              </div>
+              <div>
+                <h3 className="font-bold text-gray-800">{selectedUser.name}</h3>
+              
+                {typingUsers.includes(selectedUser.id) && (
+                  <span className="text-xs text-yellow-500">Digitando...</span>
+                ) || onlineUsers.includes(selectedUser.id) && (
+                  <span className="text-xs text-green-500">Online</span>
+                ) || selectedUser.last_activity && (<span className="text-xs text-gray-500">Última atividade: {new Date(selectedUser.last_activity).toLocaleString()}</span>)}
+              </div>
+            </div>
+            
+            {/* Histórico de Mensagens. */}
+            <div className="flex-1 p-4 overflow-y-auto flex flex-col space-y-3">
+              {(messages?.length || 0) === 0 ? (
+                <p className="text-center text-gray-400 mt-10">Diga um oi para começar a conversa!</p>
+              ) : (
+                messages.map((msg, index) => {
+                  const isMe = msg.sender_id === me.id;
+                  return (
+                    <div key={msg._id || index} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
+                      <div className={`max-w-xs md:max-w-md p-3 rounded-lg shadow-sm ${isMe ? 'bg-blue-600 text-white rounded-br-none' : 'bg-white text-gray-800 border rounded-bl-none'}`}>
+                        <p className="text-sm">{msg.content}</p>
+                        <span className={`text-[10px] block mt-1 ${isMe ? 'text-blue-200' : 'text-gray-400'}`}>
+                          {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                      {msg.sender_id === me?.id && (
+                        <div className="flex justify-end mt-11 ml-1">
+                          <span className={`text-xs font-bold ${msg.is_read ? 'text-blue-500' : 'text-gray-400'}`}>
+                            ✓✓
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+              {/* Âncora para rolar para baixo automaticamente. */}
+              <div ref={messagesEndRef} />
+            </div>
+
+            {/* Input de Enviar */}
+            <form onSubmit={handleSendMessage} className="bg-white p-4 border-t flex items-center gap-2">
+              <input 
+                type="text" 
+                placeholder="Escreva sua mensagem..." 
+                className="flex-1 rounded-full border bg-gray-50 px-4 py-3 text-sm text-black focus:outline-none focus:ring-2 focus:ring-blue-500"
+                value={newMessage}
+                onKeyDown={handleTyping}
+                onChange={(e) => setNewMessage(e.target.value)}
+              />
+              <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white rounded-full p-3 flex items-center justify-center transition-colors">
+                <svg className="w-5 h-5 transform rotate-90" fill="currentColor" viewBox="0 0 20 20"><path d="M10.894 2.553a1 1 0 00-1.788 0l-7 14a1 1 0 001.169 1.409l5-1.429A1 1 0 009 15.571V11a1 1 0 112 0v4.571a1 1 0 00.725.962l5 1.428a1 1 0 001.17-1.408l-7-14z"></path></svg>
+              </button>
+            </form>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center h-full text-gray-400">
+            <svg className="w-20 h-20 mb-4 opacity-20" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M18 10c0 3.866-3.582 7-8 7a8.841 8.841 0 01-4.083-.98L2 17l1.338-3.123C2.493 12.767 2 11.434 2 10c0-3.866 3.582-7 8-7s8 3.134 8 7zM7 9H5v2h2V9zm8 0h-2v2h2V9zM9 9h2v2H9V9z" clipRule="evenodd"></path></svg>
+            <p className="text-lg">Selecione um contato na barra lateral</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
