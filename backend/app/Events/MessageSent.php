@@ -45,4 +45,21 @@ class MessageSent implements ShouldBroadcast{
     {
         return 'message.sent';
     }
+
+    /**
+     * Define o objeto que o frontend vai receber.
+     */
+    public function broadcastWith(): array
+    {
+        return [
+            'message' => [
+                'id'          => $this->message->id ?? $this->message->_id,
+                'sender_id'   => $this->message->sender_id,
+                'receiver_id' => $this->message->receiver_id,
+                'content'     => $this->message->content, 
+                'is_read'     => $this->message->is_read,
+                'created_at'  => $this->message->created_at,
+            ]
+        ];
+    }
 }

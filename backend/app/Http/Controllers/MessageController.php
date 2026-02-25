@@ -29,6 +29,8 @@ class MessageController extends Controller
             'is_read' => false,
         ]);
 
+        $message = Message::find($message->id);
+
         //Invalidação do cache das conversas recentes
         Cache::forget('recent_chats_user_' . auth()->id());
         Cache::forget('recent_chats_user_' . $request->receiver_id);
@@ -40,7 +42,14 @@ class MessageController extends Controller
             error_log('Reverb offline ou inacessível: ' . $e->getMessage());
         }
 
-        return response()->json($message, 201);
+        return response()->json([
+            'id'          => $message->id,
+            'sender_id'   => $message->sender_id,
+            'receiver_id' => $message->receiver_id,
+            'content'     => $message->content,
+            'is_read'     => $message->is_read,
+            'created_at'  => $message->created_at,
+        ], 201);
     }
 
     /**
