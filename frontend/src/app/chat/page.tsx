@@ -196,6 +196,7 @@ export default function ChatPage() {
 
       // Se a mensagem for da conversa ATUAL, joga na tela grande e não soma como mensagem não-lida.
       if (currentSelected && (msg.sender_id === currentSelected.id || msg.receiver_id === currentSelected.id)) {
+        api.post(`/messages/read/${currentSelected.id}`).catch(err => console.error(err));
         setMessages(prev => {
           const realMsgId = msg.id || msg._id; 
           
@@ -384,7 +385,7 @@ export default function ChatPage() {
     }
   };
 
-  if (!me) return <div className="flex h-screen items-center justify-center bg-gray-900 text-white">Carregando painel de controle...</div>;
+  if (!me) return <div className="flex h-screen items-center justify-center bg-gray-900 text-white">Carregando suas conversas...</div>;
 
   return (
     <div className="flex h-screen bg-gray-100 font-sans">
