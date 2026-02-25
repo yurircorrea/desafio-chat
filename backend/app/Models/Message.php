@@ -21,6 +21,7 @@ class Message extends Model
     protected function casts(): array
     {
         return [
+            'content' => 'encrypted',
             'is_read' => 'boolean',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
