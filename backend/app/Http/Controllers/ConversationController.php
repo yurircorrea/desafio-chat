@@ -23,10 +23,6 @@ class ConversationController extends Controller
 
         $cacheKey = 'recent_chats_user_' . $my_id;
 
-        $users = User::where('id', '!=', $my_id)->select('id', 'name')->get();
-
-
-
         $chats = Cache::remember($cacheKey, 3600, function() use ($my_id) {
             
             $users = User::where('id', '!=', $my_id)->get();

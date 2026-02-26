@@ -10,15 +10,14 @@ use Elastic\Elasticsearch\Client;
      */
 class ElasticsearchService
 {
-    protected Client $client;
+    protected $client; 
 
-    public function __construct()
+    public function __construct($client = null)
     {
-        $this->client = ClientBuilder::create()
+        $this->client = $client ?? ClientBuilder::create()
             ->setHosts([env('ELASTICSEARCH_HOST', 'elasticsearch:9200')])
             ->build();
     }
-
     /**
      * Indexa uma nova mensagem no motor de busca.
      */
@@ -72,9 +71,9 @@ class ElasticsearchService
 
         try {
             $response = $this->client->search($params);
-            $body = $response->asArray();
+            $body = $response->asArray(); 
             
-            $hits = $response['hits']['hits'] ?? [];
+            $hits = $body['hits']['hits'] ?? []; 
             return array_column($hits, '_source');
         } catch (\Exception $e) {
             return [];

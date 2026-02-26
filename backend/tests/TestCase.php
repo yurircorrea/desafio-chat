@@ -4,8 +4,8 @@ namespace Tests;
 
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Laravel\Passport\Client;
-use Illuminate\Support\Facades\DB;
-use Laravel\Passport\Passport;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Database\Schema\Blueprint;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -16,34 +16,27 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
 
-    
+        if (!Schema::hasColumn('oauth_clients', 'personal_access_client')) {
+            Schema::table('oauth_clients', function (Blueprint $table) {
+                $table->boolean('personal_access_client')->default(false);
+                $table->boolean('password_client')->default(false);
+            });
+        }
+
         $client = Client::forceCreate([
             'id' => 1,
             'name' => 'Test Personal Access Client',
             'secret' => 'secret123',
             'redirect_uris' => 'http://localhost',
             'grant_types' => [],
-            'provider' => 'users',
             'revoked' => false,
         ]);
 
-        DB::table('personal_access_tokens')->insert([
-            'id' => $client->id,
-            'name' => 'Test Personal Access Token',
-            'token' => 'secret123',
-            'tokenable_type' => 'App\\Models\\User',
-            'tokenable_id' => 1,
+        config([
+            'passport.personal_access_clients.users.id' => $client->id,
+            'passport.personal_access_clients.users.secret' => $client->secret,
+            'passport.personal_access_client.id' => $client->id,
+            'passport.personal_access_client.secret' => $client->secret,
         ]);
-
-        DB::table('oauth_clients')->insert([
-            'id' => $client->id + 3,
-            'name' => 'Test Personal Access Token',
-            'secret' => 'secret123',
-            'provider' => 'users',
-            'revoked' => false,
-            'redirect_uris' => 'http://localhost',
-            'grant_types' => '[]',
-        ]);
-        
     }
 }

@@ -32,8 +32,10 @@ class SearchController extends Controller
         $cacheKey = 'users_search_' . strtolower($query);
 
         $users = Cache::remember($cacheKey, 600, function () use ($query) {
-            return User::where('name', 'ILIKE', "%{$query}%")
-                       ->orWhere('email', 'ILIKE', "%{$query}%")
+            $searchTerm = '%' . strtolower($query) . '%';
+
+            return User::whereRaw('LOWER(name) LIKE ?', [$searchTerm])
+                       ->orWhereRaw('LOWER(email) LIKE ?', [$searchTerm])
                        ->select('id', 'name', 'email')
                        ->limit(20)
                        ->get();

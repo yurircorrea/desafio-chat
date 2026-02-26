@@ -56,18 +56,6 @@ class MessageController extends Controller
     }
 
     /**
-     * Busca mensagens, usando o ElasticSearch.
-     */
-    public function search(Request $request, ElasticsearchService $elasticService)
-    {
-        $request->validate(['q' => 'required|string|min:3']);
-
-        $results = $elasticService->searchMessages($request->q, $request->user()->id);
-
-        return response()->json(['data' => $results]);
-    }
-
-    /**
      * Recupera o histórico de conversas com paginação.
      * Garante a ordem cronológica (mais recentes aparecem ao final do chat).
      */
