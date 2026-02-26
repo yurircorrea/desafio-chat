@@ -1,5 +1,5 @@
 stages:
-  - deploy
+  - deploy-prd
 
 deploy_production:
   stage: deploy
