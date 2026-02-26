@@ -44,8 +44,6 @@ class TwoFactorController extends Controller
         $user = $request->user();
         $google2fa = new Google2FA();
 
-        $google2fa->deleteKey($user->two_factor_secret);
-
         $user->two_factor_secret = null;
         $user->two_factor_enabled = false;
 

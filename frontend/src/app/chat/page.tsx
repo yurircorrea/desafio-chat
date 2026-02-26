@@ -1,5 +1,6 @@
 'use client';
 
+import Lottie from 'lottie-react';
 import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import api from '@/lib/api';
@@ -10,6 +11,7 @@ interface User {
   id: number;
   name: string;
   email: string;
+  two_factor_enabled: boolean;
   theme?: 'light' | 'dark';
   latest_message: string | null;
   unread_count: number;
@@ -48,8 +50,15 @@ export default function ChatPage() {
   const [profileEmail, setProfileEmail] = useState('');
   const [profilePassword, setProfilePassword] = useState('');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
+  // --- ESTADOS DO 2FA (PERFIL) ---
+  const [isSettingUp2FA, setIsSettingUp2FA] = useState(false);
+  const [qrCodeUrl, setQrCodeUrl] = useState('');
+  const [twoFaSecret, setTwoFaSecret] = useState('');
+  const [setupCode, setSetupCode] = useState('');
   // --- ESTADO DO TOAST ---
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  // --- ESTADO DA ANIMAÇÃO LOTTIE ---
+  const [lottieBalloon, setLottieBalloon] = useState<any>(null);
   
 
   // ============== REFS =================================
@@ -257,6 +266,48 @@ export default function ChatPage() {
     }
   };
 
+  //Pede os dados para o backend para começar a configuração
+  const handleEnable2FA = async () => {
+    try {
+      const res = await api.post('/2fa/enable');
+      setQrCodeUrl(res.data.qr_code_url);
+      setTwoFaSecret(res.data.secret);
+      setIsSettingUp2FA(true);
+    } catch (error) {
+      showToast('Erro ao iniciar configuração do 2FA.', 'error');
+    }
+  };
+
+  // Envia o código que o usuário digitou para validar e ativar
+  const handleConfirm2FA = async () => {
+    try {
+      await api.post('/2fa/confirm', { code: setupCode });
+      
+      setMe(prev => prev ? { ...prev, two_factor_enabled: true } : prev);
+      
+      setIsSettingUp2FA(false);
+      setSetupCode('');
+      showToast('Autenticação em 2 Fatores ativada!', 'success');
+    } catch (error) {
+      showToast('Código inválido. Tente novamente.', 'error');
+    }
+  };
+
+  // Desativa a proteção 2FA
+  const handleDisable2FA = async () => {
+    const confirmacao = window.confirm("Atenção: Sua conta ficará menos segura. Deseja mesmo desativar o 2FA?");
+    if (!confirmacao) return;
+
+    try {
+      await api.post('/2fa/disable');
+      
+      setMe(prev => prev ? { ...prev, two_factor_enabled: false } : prev);
+      showToast('Autenticação em 2 Fatores desativada.', 'success');
+    } catch (error) {
+      showToast('Erro ao desativar 2FA.', 'error');
+    }
+  };
+
   // Opera o dark mode
   const toggleTheme = async () => {
     if (!me) return;
@@ -273,6 +324,14 @@ export default function ChatPage() {
   };
 
   // ===================== USEEFFECTS ============================
+
+  // Animações Lottie
+  useEffect(() => {
+    fetch('/animations/message.json')
+      .then(res => res.json())
+      .then(data => setLottieBalloon(data))
+      .catch(() => console.log("Lottie falhou."));
+  }, []);
 
   // Aplica o tema escuro na raiz do HTML sempre que o estado do usuário mudar
   useEffect(() => {
@@ -505,11 +564,11 @@ export default function ChatPage() {
           <div className="flex gap-2">
             {/* NOVO BOTÃO DE TEMA */}
             <button onClick={toggleTheme} className="text-xs bg-gray-600 hover:bg-gray-500 dark:bg-gray-800 dark:hover:bg-gray-700 px-2 py-1 rounded transition-colors" title="Alternar Tema">
-              {me.theme === 'dark' ? '☀️' : '🌙'}
+              {me.theme === 'dark' ? '☀️ ' : '🌙 '} Mudar Tema
             </button>
             
             <button onClick={openProfileModal} className="text-xs bg-gray-600 hover:bg-gray-500 dark:bg-gray-800 dark:hover:bg-gray-700 px-2 py-1 rounded transition-colors" title="Configurações">
-              ⚙️
+              ⚙️ Meu Perfil
             </button>
             <button onClick={() => { Cookies.remove('token'); router.push('/login'); }} className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded transition-colors">
               Sair
@@ -704,7 +763,7 @@ export default function ChatPage() {
                 messages.map((msg, index) => {
                   const isMe = msg.sender_id === me.id;
                   return (
-                    <div key={msg._id || index} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
+                    <div key={msg._id || index} className={`flex animate-message-pop ${isMe ? 'justify-end' : 'justify-start'}`}>
                       <div className={`max-w-xs md:max-w-md p-3 rounded-lg shadow-sm ${isMe ? 'bg-blue-600 text-white rounded-br-none' : 'bg-white text-gray-800 border rounded-bl-none'}`}>
                         <p className="text-sm">{msg.content}</p>
                         <span className={`text-[10px] block mt-1 ${isMe ? 'text-blue-200' : 'text-gray-400'}`}>
@@ -742,9 +801,21 @@ export default function ChatPage() {
             </form>
           </div>
         ) : (
-          <div className="flex flex-col items-center justify-center h-full text-gray-400">
-            <svg className="w-20 h-20 mb-4 opacity-20" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M18 10c0 3.866-3.582 7-8 7a8.841 8.841 0 01-4.083-.98L2 17l1.338-3.123C2.493 12.767 2 11.434 2 10c0-3.866 3.582-7 8-7s8 3.134 8 7zM7 9H5v2h2V9zm8 0h-2v2h2V9zM9 9h2v2H9V9z" clipRule="evenodd"></path></svg>
-            <p className="text-lg">Selecione um contato na barra lateral</p>
+          <div className="flex flex-col items-center justify-center h-full text-gray-400 dark:text-gray-500 bg-gray-50 dark:bg-gray-900 transition-colors duration-300">
+            {lottieBalloon ? (
+              <div className="w-64 h-64 opacity-80 dark:opacity-60 mix-blend-multiply dark:mix-blend-screen transition-opacity">
+                <Lottie animationData={lottieBalloon} loop={true} />
+              </div>
+            ) : (
+              // Fallback caso falhe o Lottie
+              <span className="text-6xl mb-4 animate-bounce">💬</span> 
+            )}
+            <h2 className="text-xl font-bold text-gray-700 dark:text-gray-100 mt-4 animate-fade-in-up">
+              Bem-vindo ao Chat
+            </h2>
+            <p className="text-sm mt-2 dark:text-gray-300 animate-fade-in-up" style={{ animationDelay: '0.1s' }}>
+              Selecione um contato na barra lateral para começar.
+            </p>
           </div>
         )}
       </div>
@@ -795,6 +866,92 @@ export default function ChatPage() {
                   onChange={(e) => setProfilePassword(e.target.value)}
                   placeholder="••••••••"
                 />
+              </div>
+
+              {/* --- SESSÃO DE SEGURANÇA (2FA) --- */}
+              <div className="border-t border-gray-200 dark:border-gray-700 pt-4 mt-6">
+                <h3 className="text-sm font-bold text-gray-800 dark:text-white mb-3">Segurança da Conta</h3>
+                
+                {me?.two_factor_enabled ? (
+                  // USUÁRIO JÁ TEM 2FA ATIVADO
+                  <div className="bg-green-50 dark:bg-green-900/20 p-3 rounded-md flex items-center justify-between border border-green-200 dark:border-green-800">
+                    <span className="text-sm font-semibold text-green-700 dark:text-green-400">✅ 2FA Ativado</span>
+                    <button 
+                      type="button" 
+                      onClick={handleDisable2FA} 
+                      className="text-xs font-bold bg-white dark:bg-gray-800 text-red-600 border border-red-200 dark:border-red-800 px-3 py-1.5 rounded hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors"
+                    >
+                      Desativar
+                    </button>
+                  </div>
+                ) : isSettingUp2FA ? (
+                  // USUÁRIO ESTÁ CONFIGURANDO O 2FA AGORA
+                  <div className="bg-gray-50 dark:bg-gray-900 p-4 rounded-md border border-gray-200 dark:border-gray-700 animate-fade-in-up">
+                    <p className="text-xs text-gray-700 dark:text-gray-300 mb-3">
+                      1. Escaneie este QR Code no seu aplicativo (Google Authenticator, Authy):
+                    </p>
+                    
+                    <div className="flex flex-col items-center mb-4">
+                      <div className="bg-white p-2 rounded-lg shadow-sm mb-2">
+                        {/* O Laravel retorna um otpauth:// puro, a API pública do qrserver transforma em imagem
+                        */}
+                        <img 
+                          src={qrCodeUrl.startsWith('http') ? qrCodeUrl : `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(qrCodeUrl)}`} 
+                          alt="QR Code 2FA" 
+                          className="w-32 h-32" 
+                        />
+                      </div>
+                      <p className="text-[10px] text-gray-500">Ou use a chave manual:</p>
+                      <code className="text-xs font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 px-2 py-1 rounded select-all mt-1">
+                        {twoFaSecret}
+                      </code>
+                    </div>
+                    
+                    <p className="text-xs text-gray-700 dark:text-gray-300 mb-2">
+                      2. Digite o código de 6 dígitos gerado:
+                    </p>
+                    <div className="flex gap-2">
+                      <input 
+                        type="text" 
+                        maxLength={6} 
+                        placeholder="000000" 
+                        className="flex-1 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-center text-lg tracking-widest text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500" 
+                        value={setupCode} 
+                        onChange={e => setSetupCode(e.target.value.replace(/\D/g, ''))} 
+                      />
+                      <button 
+                        type="button" 
+                        onClick={handleConfirm2FA} 
+                        disabled={setupCode.length !== 6} 
+                        className="bg-green-600 text-white font-bold px-4 py-2 rounded hover:bg-green-700 disabled:opacity-50 transition-colors"
+                      >
+                        Validar
+                      </button>
+                    </div>
+                    
+                    <button 
+                      type="button" 
+                      onClick={() => setIsSettingUp2FA(false)} 
+                      className="w-full text-xs text-gray-500 dark:text-gray-400 hover:underline mt-3 text-center"
+                    >
+                      Cancelar configuração
+                    </button>
+                  </div>
+                ) : (
+                  // USUÁRIO AINDA NÃO TEM 2FA
+                  <div className="bg-gray-50 dark:bg-gray-900/50 p-3 rounded-md border border-gray-200 dark:border-gray-700">
+                    <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">
+                      Proteja sua conta exigindo um código gerado no seu celular sempre que for fazer login.
+                    </p>
+                    <button 
+                      type="button" 
+                      onClick={handleEnable2FA} 
+                      className="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded hover:bg-blue-700 transition-colors"
+                    >
+                      Configurar 2FA
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="pt-4 flex items-center justify-between border-t mt-6">

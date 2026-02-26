@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import api from '@/lib/api';
 import Cookies from 'js-cookie';
 import Link from 'next/link';
+import Lottie from 'lottie-react';
 
 export default function Register() {
   const [name, setName] = useState('');
@@ -12,11 +13,22 @@ export default function Register() {
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
+
+  const [lottieWelcome, setLottieWelcome] = useState<any>(null);
+
+  useEffect(() => {
+    fetch('/animations/register.json')
+      .then(res => res.json())
+      .then(data => setLottieWelcome(data))
+      .catch(() => console.log('Lottie local failed'));
+  }, []);
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setIsLoading(true);
 
     try {
       const response = await api.post('/register', {
@@ -26,59 +38,104 @@ export default function Register() {
         password_confirmation: passwordConfirmation,
       });
 
-      //Armazena o token nos cookies do navegador.
       Cookies.set('token', response.data.token, { expires: 7 });
       router.push('/chat');
     } catch (err: any) {
       setError(err.response?.data?.message || 'Erro ao registrar. Verifique os dados.');
+    } finally {
+      setIsLoading(false);
     }
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-100">
-      <div className="w-full max-w-md rounded-lg bg-white p-8 shadow-md">
-        <h2 className="mb-6 text-center text-2xl font-bold text-gray-800">Criar Conta</h2>
-        {error && <p className="mb-4 text-sm text-red-500">{error}</p>}
-        <form onSubmit={handleRegister} className="space-y-4">
-          <input
-            type="text"
-            placeholder="Nome"
-            className="w-full rounded border p-3 text-black"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-          />
-          <input
-            type="email"
-            placeholder="Email"
-            className="w-full rounded border p-3 text-black"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-          <input
-            type="password"
-            placeholder="Senha"
-            className="w-full rounded border p-3 text-black"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-          <input
-            type="password"
-            placeholder="Confirmar Senha"
-            className="w-full rounded border p-3 text-black"
-            value={passwordConfirmation}
-            onChange={(e) => setPasswordConfirmation(e.target.value)}
-            required
-          />
-          <button type="submit" className="w-full rounded bg-blue-600 p-3 font-bold text-white hover:bg-blue-700">
-            Registrar
-          </button>
-        </form>
-        <p className="mt-4 text-center text-sm text-gray-600">
-          Já tem conta? <Link href="/login" className="text-blue-600 hover:underline">Faça login</Link>
-        </p>
+    <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-900 p-4 transition-colors duration-300">
+      
+      <div className="flex w-full max-w-4xl overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-gray-800 transition-colors duration-300 animate-fade-in-up">
+        
+        {/* LADO ESQUERDO: O Formulário */}
+        <div className="w-full md:w-1/2 p-8 lg:p-12 flex flex-col justify-center">
+          <h2 className="mb-2 text-3xl font-bold text-gray-800 dark:text-white opacity-0 animate-fade-in-up" style={{ animationDelay: '0.1s' }}>
+            Crie sua conta
+          </h2>
+          <p className="mb-8 text-sm text-gray-500 dark:text-gray-400 opacity-0 animate-fade-in-up" style={{ animationDelay: '0.15s' }}>
+            Leva menos de um minuto para entrar na plataforma.
+          </p>
+
+          {error && (
+            <div className="mb-6 rounded-lg bg-red-50 dark:bg-red-900/30 border-l-4 border-red-500 p-4 text-sm text-red-700 dark:text-red-400 opacity-0 animate-fade-in-up" style={{ animationDelay: '0.2s' }}>
+              {error}
+            </div>
+          )}
+          
+          <form onSubmit={handleRegister} className="space-y-4">
+            <div className="opacity-0 animate-fade-in-up" style={{ animationDelay: '0.2s' }}>
+              <input
+                type="text"
+                placeholder="Seu Nome Completo"
+                className="w-full rounded-lg border dark:border-gray-600 bg-gray-50 dark:bg-gray-700 p-3.5 text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-shadow"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required disabled={isLoading}
+              />
+            </div>
+
+            <div className="opacity-0 animate-fade-in-up" style={{ animationDelay: '0.3s' }}>
+              <input
+                type="email"
+                placeholder="seu@email.com"
+                className="w-full rounded-lg border dark:border-gray-600 bg-gray-50 dark:bg-gray-700 p-3.5 text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-shadow"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required disabled={isLoading}
+              />
+            </div>
+
+            <div className="opacity-0 animate-fade-in-up flex gap-4" style={{ animationDelay: '0.4s' }}>
+              <input
+                type="password"
+                placeholder="Senha"
+                className="w-1/2 rounded-lg border dark:border-gray-600 bg-gray-50 dark:bg-gray-700 p-3.5 text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-shadow"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required disabled={isLoading}
+              />
+              <input
+                type="password"
+                placeholder="Confirmar"
+                className="w-1/2 rounded-lg border dark:border-gray-600 bg-gray-50 dark:bg-gray-700 p-3.5 text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-shadow"
+                value={passwordConfirmation}
+                onChange={(e) => setPasswordConfirmation(e.target.value)}
+                required disabled={isLoading}
+              />
+            </div>
+
+            <div className="opacity-0 animate-fade-in-up pt-4" style={{ animationDelay: '0.5s' }}>
+              <button type="submit" disabled={isLoading} className="w-full rounded-lg bg-blue-600 p-4 font-bold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors shadow-lg shadow-blue-500/30">
+                {isLoading ? 'Criando conta...' : 'Registrar'}
+              </button>
+            </div>
+
+            <p className="mt-4 text-center text-sm text-gray-600 dark:text-gray-400 opacity-0 animate-fade-in-up" style={{ animationDelay: '0.6s' }}>
+              Já faz parte? <Link href="/login" className="font-bold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 transition-colors">Faça login</Link>
+            </p>
+          </form>
+        </div>
+
+        {/* LADO DIREITO: Lottie (Some no Mobile) */}
+        <div className="hidden md:flex w-1/2 flex-col items-center justify-center bg-gray-50 dark:bg-gray-850 p-8 border-l border-gray-100 dark:border-gray-700">
+          {lottieWelcome ? (
+             <div className="w-80 h-80 opacity-90 mix-blend-multiply transition-opacity">
+               <Lottie animationData={lottieWelcome} loop={true} />
+             </div>
+          ) : (
+             <span className="text-8xl animate-bounce">🚀</span>
+          )}
+          <h3 className="mt-6 text-2xl font-bold text-gray-800">Seja Bem-Vindo ao FofoKChat</h3>
+          <p className="mt-2 text-center text-sm text-gray-500">
+            Venha fazer parte da nossa turma!
+          </p>
+        </div>
+
       </div>
     </div>
   );
