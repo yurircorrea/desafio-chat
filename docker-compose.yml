@@ -96,7 +96,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: chat_frontend
-    command: sh -c "npm install --legacy-peer-deps && npm run dev"
+    command: sh -c "npm install --legacy-peer-deps && npm run build && npm run start"
     ports:
       - "3000:3000"
     volumes:
