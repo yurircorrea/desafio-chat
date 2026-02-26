@@ -4,17 +4,13 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use PragmaRX\Google2FA\Google2FA;
+use OpenApi\Annotations as OA;
 
 /**
      * Classe controladora da autenticação em dois fatores.
      */
 class TwoFactorController extends Controller
 {
-    /**
-     * Gera a chave secreta e a URL para o QR Code.
-     * Verifica se o usuário já tem uma chave secreta.
-     * Gera uma URL para o QR Code da configuração no telefone.
-     */
     public function enable(Request $request){
         $user = $request->user();
         $google2fa = new Google2FA();
@@ -37,9 +33,6 @@ class TwoFactorController extends Controller
         ], 200);
     }
 
-    /**
-     * Desabilita o 2FA
-     */
     public function disable(Request $request){
         $user = $request->user();
         $google2fa = new Google2FA();
@@ -61,10 +54,6 @@ class TwoFactorController extends Controller
         ], 200);
     }
 
-
-    /**
-     * Valida o código de 6 dígitos do app.
-     */
     public function confirmToEnable(Request $request){
         $request->validate([
             'code' => 'required|string|size:6'
@@ -94,10 +83,6 @@ class TwoFactorController extends Controller
         return response()->json(['message' => 'Código inválido. Tente novamente.'], 400);
     }
 
-
-    /**
-     * Valida o código de 6 dígitos do app para login.
-     */
     public function confirmToLogin(Request $request){
         // 1. Recebe o ID do usuário que o frontend guardou no Passo 1
         $request->validate([

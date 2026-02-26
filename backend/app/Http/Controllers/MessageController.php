@@ -10,16 +10,14 @@ use App\Events\MessageSent;
 use App\Events\MessageRead;
 use App\Services\ElasticsearchService;
 use Illuminate\Support\Facades\Cache;
+use OpenApi\Annotations as OA;
 
 /**
      * Classe controladora de Mensagens.
      */
 class MessageController extends Controller
 {
-    /**
-     * Envia uma nova mensagem e salva no banco não relacioal (MongoDB)..
-     * Realiza broadcast da mensagem para o destinatário.
-     */
+    
     public function sendMessage(Request $request, ElasticsearchService $elasticService)
     {
         $message = Message::create([
@@ -55,10 +53,7 @@ class MessageController extends Controller
         ], 201);
     }
 
-    /**
-     * Recupera o histórico de conversas com paginação.
-     * Garante a ordem cronológica (mais recentes aparecem ao final do chat).
-     */
+    
     public function getHistory(Request $request, $contactId)
     {
         $my_id = (int) auth()->id();
@@ -77,10 +72,7 @@ class MessageController extends Controller
         return response()->json($messages);
     }    
 
-    /**
-     * Marca todas as mensagens não lidas de uma conversa como lida toda vez que a conversa é aberta
-     * Avisa ao remetente que as mensagens foram lidas
-     */
+    
     public function markAsRead($sender_id)
     {
         $my_id = (int) auth()->id();

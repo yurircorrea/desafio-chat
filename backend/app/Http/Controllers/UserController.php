@@ -6,15 +6,13 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Cache;
+use OpenApi\Annotations as OA;
 
 /**
      * Classe controladora de usuários.
      */
 class UserController extends Controller
 {
-    /**
-     * Atualiza os dados do usuário logado
-     */
     public function update(Request $request)
     {
         $user = $request->user();
@@ -39,11 +37,6 @@ class UserController extends Controller
         ]);
     }
 
-    /**
-     * Exclui a conta do usuário logado.
-     * Revoga todos os tokens de acesso.
-     * Apaga o usuário do banco (exclusão física).
-     */
     public function destroy(Request $request)
     {
         $user = $request->user();

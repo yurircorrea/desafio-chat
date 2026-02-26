@@ -6,18 +6,14 @@ use App\Models\Message;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use OpenApi\Annotations as OA;
 
 /**
      * Classe controladora de conversas.
      */
 class ConversationController extends Controller
 {
-    /**
-     * Recupera as conversas.
-     * Busca os contatos existentes no sistema, utilizando cache Redis.
-     * Mapeia e filtra apenas contatos com os quais o usuário logado possui conversas.
-     * Ordena de acordo com a atualidade da conversa.
-     */
+    
     public function getConversations(Request $request){
         $my_id = (int) auth()->id();
 

@@ -6,18 +6,12 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
+use OpenApi\Annotations as OA;
 
-/**
-     * Classe controladora de autenticação
-     */
+
 class AuthController extends Controller
 {
-    /**
-     * Registra um novo usuário.
-     * Realiza validações de entrada de dados.
-     * Cria o usuário com senha criptografada e salva no banco de dados relacional (PostgreSQL).
-     * Gera e salva o token OAuth para o usuário.
-     */
+    
     public function register(Request $request)
     {
         $validator = Validator::make($request->all(), [
@@ -45,11 +39,7 @@ class AuthController extends Controller
         ], 201);
     }
 
-    /**
-     * Realiza o login do usuário.
-     * Verifica se o usuário existe e se a senha está correta
-     * Gera um token para validação pelo 2FA
-     */
+    
     public function login(Request $request)
     {
         $request->validate([

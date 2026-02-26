@@ -6,17 +6,14 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use App\Services\ElasticsearchService;
+use OpenApi\Annotations as OA;
 
 /**
      * Classe controladora de busca.
      */
 class SearchController extends Controller
 {
-    /**
-     * Busca usuários pelo nome ou email com Caching
-     * Busca mensagens via ElasticSearch
-     * Exige ao menos 3 caracteres para realizar uma busva.
-     */
+    
     public function search(Request $request)
     {
         $query = $request->query('q', '');
