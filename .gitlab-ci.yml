@@ -15,4 +15,4 @@ deploy_production:
     - ssh-keyscan $SERVER_IP >> ~/.ssh/known_hosts
     - chmod 644 ~/.ssh/known_hosts
   script:
-    - ssh root@$SERVER_IP "cd /app && git pull origin main && docker-compose up -d --build"
+    - ssh root@$SERVER_IP "cd /app && git pull origin main && docker-compose up -d"
