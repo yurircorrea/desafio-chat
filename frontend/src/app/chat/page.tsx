@@ -1,4 +1,5 @@
 'use client';
+import '@/i18n';
 
 import Lottie from 'lottie-react';
 import { useEffect, useState, useRef } from 'react';
@@ -6,6 +7,8 @@ import { useRouter } from 'next/navigation';
 import api from '@/lib/api';
 import { getEcho } from '@/lib/echo';
 import Cookies from 'js-cookie';
+import { useTranslation } from 'react-i18next';
+import LanguageSwitcher from '@/components/LanguageSwitcher';
 
 interface User {
   id: number;
@@ -28,6 +31,7 @@ interface Message {
 }
 
 export default function ChatPage() {
+  const { t } = useTranslation();
   const router = useRouter();
 
   // ================ ESTADOS ===========================
@@ -553,7 +557,7 @@ export default function ChatPage() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  if (!me) return <div className="flex h-screen items-center justify-center bg-gray-900 text-white">Carregando suas conversas...</div>;
+  if (!me) return <div className="flex h-screen items-center justify-center bg-gray-900 text-white">{t('chat.loading_chats')}</div>;
 
   return (
     <div className="flex h-screen bg-gray-100 dark:bg-gray-900 font-sans transition-colors duration-300">
@@ -561,22 +565,25 @@ export default function ChatPage() {
       <div className={`w-full md:w-1/3 border-r dark:border-gray-700 bg-white dark:bg-gray-900 flex-col transition-colors duration-300 ${showMobileSidebar ? 'flex' : 'hidden md:flex'}`}>
         <div className="bg-gray-800 dark:bg-gray-950 p-4 text-white flex justify-between items-center border-b border-gray-700 dark:border-gray-800 transition-colors">
           <span className="font-bold truncate" title={me.email}>{me.name}</span>
-          <div className="flex gap-2">
+          <div className="flex gap-2 items-center">
+            
+            <LanguageSwitcher />
+
             {/* NOVO BOTÃO DE TEMA */}
-            <button onClick={toggleTheme} className="text-xs bg-gray-600 hover:bg-gray-500 dark:bg-gray-800 dark:hover:bg-gray-700 px-2 py-1 rounded transition-colors" title="Alternar Tema">
-              {me.theme === 'dark' ? '☀️ ' : '🌙 '} Mudar Tema
+            <button onClick={toggleTheme} className="text-xs bg-gray-600 hover:bg-gray-500 dark:bg-gray-800 dark:hover:bg-gray-700 px-2 py-1 rounded transition-colors" title={t('chat.theme_btn')}>
+              {me.theme === 'dark' ? '☀️ ' : '🌙 '} {t('chat.theme_btn')}
             </button>
             
-            <button onClick={openProfileModal} className="text-xs bg-gray-600 hover:bg-gray-500 dark:bg-gray-800 dark:hover:bg-gray-700 px-2 py-1 rounded transition-colors" title="Configurações">
-              ⚙️ Meu Perfil
+            <button onClick={openProfileModal} className="text-xs bg-gray-600 hover:bg-gray-500 dark:bg-gray-800 dark:hover:bg-gray-700 px-2 py-1 rounded transition-colors" title={t('chat.profile_btn')}>
+              ⚙️ {t('chat.profile_btn')}
             </button>
             <button onClick={() => { Cookies.remove('token'); router.push('/login'); }} className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded transition-colors">
-              Sair
+              {t('chat.logout_btn')}
             </button>
           </div>
         </div>
         <div className="p-4 border-b">
-          <input type="text" placeholder="Buscar usuário ou mensagens..." className="w-full rounded-full border bg-gray-50 px-4 py-2 text-sm text-black focus:outline-none focus:ring-2 focus:ring-blue-500" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+          <input type="text" placeholder={t('chat.search_placeholder')} className="w-full rounded-full border bg-gray-50 px-4 py-2 text-sm text-black focus:outline-none focus:ring-2 focus:ring-blue-500" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
         </div>
         
         {/* Resultados da Pesquisa ou Conversas Recentes */}
@@ -584,7 +591,7 @@ export default function ChatPage() {
           
           {/* Título dinâmico: mostra "Resultados" se estiver buscando, senão "Recentes" */}
           <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2 px-2 mt-4 dark:text-white transition-colors duration-300">
-            {searchTerm.length >= 3 ? 'Resultados da Busca' : 'Conversas Recentes'}
+            {searchTerm.length >= 3 ? t('chat.search_results') : t('chat.recent_chats')}
           </h4>
 
           {/* Se não estiver buscando, mostra os recentes. */}
@@ -627,7 +634,7 @@ export default function ChatPage() {
                     </div>
                     
                     {isTyping ? (
-                      <p className="text-xs text-green-500 italic animate-pulse">digitando...</p>
+                      <p className="text-xs text-green-500 italic animate-pulse">{t('chat.typing')}</p>
                     ) : (
                       <p className={`text-xs truncate ${hasUnread ? 'font-bold text-black dark:text-white transition-colors duration-300' : 'text-gray-500 dark:text-white transition-colors duration-300'}`}>
                         {user.latest_message}
@@ -647,7 +654,7 @@ export default function ChatPage() {
               {/* SESSÃO 1: CONTATOS */}
               {searchResults.users.length > 0 && (
                 <div>
-                  <h5 className="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-3 mb-2  dark:text-white transition-colors duration-300">Contatos Encontrados</h5>
+                  <h5 className="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-3 mb-2  dark:text-white transition-colors duration-300">{t('chat.contacts_found')}</h5>
                   {searchResults.users.map((user) => {
                     const isOnline = onlineUsers.includes(user.id);
                     const isTyping = typingUsers.includes(user.id);
@@ -669,7 +676,7 @@ export default function ChatPage() {
                               {user.name}
                             </span>
                           </div>
-                          {isTyping && <p className="text-xs text-green-500 italic animate-pulse">digitando...</p>}
+                          {isTyping && <p className="text-xs text-green-500 italic animate-pulse">{t('chat.typing')}</p>}
                         </div>
                       </div>
                     );
@@ -680,7 +687,7 @@ export default function ChatPage() {
               {/* SESSÃO 2: MENSAGENS (ELASTICSEARCH) */}
               {searchResults.messages.length > 0 && (
                 <div>
-                  <h5 className="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-3 mt-4 mb-2  dark:text-white transition-colors duration-300">Mensagens Encontradas</h5>
+                  <h5 className="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-3 mt-4 mb-2  dark:text-white transition-colors duration-300">{t('chat.messages_found')}</h5>
                   {searchResults.messages.map((msg) => {
                     const isMe = msg.sender_id === me.id;
                     return (
@@ -700,7 +707,7 @@ export default function ChatPage() {
                       >
                         <div className="flex items-center justify-between mb-1">
                           <span className="text-[10px] font-bold text-blue-600 uppercase">
-                            {isMe ? 'Enviada' : 'Recebida'}
+                            {isMe ? t('chat.sent') : t('chat.received')}
                           </span>
                           <span className="text-[10px] text-gray-400  dark:text-white transition-colors duration-300">
                             {new Date(msg.created_at).toLocaleDateString()}
@@ -718,7 +725,7 @@ export default function ChatPage() {
               {/* FEEDBACK DE BUSCA VAZIA */}
               {searchResults.users.length === 0 && searchResults.messages.length === 0 && (
                 <p className="text-xs text-gray-400 text-center mt-6  dark:text-white transition-colors duration-300">
-                  Nenhum contato ou mensagem encontado.
+                  {t('chat.not_found')}
                 </p>
               )}
             </div>
@@ -747,10 +754,10 @@ export default function ChatPage() {
                 <h3 className="font-bold text-gray-800 dark:text-white transition-colors duration-300">{selectedUser.name}</h3>
               
                 {typingUsers.includes(selectedUser.id) && (
-                  <span className="text-xs text-yellow-500">Digitando...</span>
+                  <span className="text-xs text-yellow-500">{t('chat.typing')}</span>
                 ) || onlineUsers.includes(selectedUser.id) && (
-                  <span className="text-xs text-green-500">Online</span>
-                ) || selectedUser.last_activity && (<span className="text-xs text-gray-500">Última atividade: {new Date(selectedUser.last_activity).toLocaleString()}</span>)}
+                  <span className="text-xs text-green-500">{t('chat.online')}</span>
+                ) || selectedUser.last_activity && (<span className="text-xs text-gray-500">{t('chat.last_activity')} {new Date(selectedUser.last_activity).toLocaleString()}</span>)}
               </div>
             </div>
             
@@ -758,7 +765,7 @@ export default function ChatPage() {
             <div className="flex-1 p-4 overflow-y-auto flex flex-col space-y-3" onScroll={handleScroll} ref={chatBoxRef}>
               <div ref={messagesMiddleRef} />
               {(messages?.length || 0) === 0 ? (
-                <p className="text-center text-gray-400 mt-10">Diga um oi para começar a conversa!</p>
+                <p className="text-center text-gray-400 mt-10">{t('chat.start_chat')}</p>
               ) : (
                 messages.map((msg, index) => {
                   const isMe = msg.sender_id === me.id;
@@ -789,7 +796,7 @@ export default function ChatPage() {
             <form onSubmit={handleSendMessage} className="bg-white p-4 border-t flex items-center gap-2 dark:bg-gray-800 transition-colors duration-300">
               <input 
                 type="text" 
-                placeholder="Escreva sua mensagem..." 
+                placeholder={t('chat.type_message')} 
                 className="flex-1 rounded-full border bg-gray-50 px-4 py-3 text-sm text-black focus:outline-none focus:ring-2 focus:ring-blue-500 "
                 value={newMessage}
                 onKeyDown={handleTyping}
@@ -811,10 +818,10 @@ export default function ChatPage() {
               <span className="text-6xl mb-4 animate-bounce">💬</span> 
             )}
             <h2 className="text-xl font-bold text-gray-700 dark:text-gray-100 mt-4 animate-fade-in-up">
-              Bem-vindo ao Chat
+              {t('chat.welcome_chat')}
             </h2>
             <p className="text-sm mt-2 dark:text-gray-300 animate-fade-in-up" style={{ animationDelay: '0.1s' }}>
-              Selecione um contato na barra lateral para começar.
+              {t('chat.select_contact')}
             </p>
           </div>
         )}
@@ -832,11 +839,11 @@ export default function ChatPage() {
               ✕
             </button>
 
-            <h2 className="text-2xl font-bold text-gray-800 mb-6 dark:text-white transition-colors duration-300">Meu Perfil</h2>
+            <h2 className="text-2xl font-bold text-gray-800 mb-6 dark:text-white transition-colors duration-300">{t('chat.profile_title')}</h2>
 
             <form onSubmit={handleUpdateProfile} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1 dark:text-white transition-colors duration-300">Nome</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1 dark:text-white transition-colors duration-300">{t('chat.name')}</label>
                 <input 
                   type="text" 
                   required
@@ -847,7 +854,7 @@ export default function ChatPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1 dark:text-white transition-colors duration-300">E-mail</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1 dark:text-white transition-colors duration-300">{t('chat.email')}</label>
                 <input 
                   type="email" 
                   required
@@ -858,7 +865,7 @@ export default function ChatPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1 dark:text-white transition-colors duration-300">Nova Senha <span className="text-gray-400 text-xs font-normal dark:text-gray-300 transition-colors duration-300">(Deixe em branco para não alterar)</span></label>
+                <label className="block text-sm font-medium text-gray-700 mb-1 dark:text-white transition-colors duration-300">{t('chat.new_password')} <span className="text-gray-400 text-xs font-normal dark:text-gray-300 transition-colors duration-300">{t('chat.password_hint')}</span></label>
                 <input 
                   type="password" 
                   className="w-full rounded-md border border-gray-300 px-3 py-2 text-black focus:outline-none focus:ring-2 focus:ring-blue-500 dark:text-white transition-colors duration-300"
@@ -870,7 +877,7 @@ export default function ChatPage() {
 
               {/* --- SESSÃO DE SEGURANÇA (2FA) --- */}
               <div className="border-t border-gray-200 dark:border-gray-700 pt-4 mt-6">
-                <h3 className="text-sm font-bold text-gray-800 dark:text-white mb-3">Segurança da Conta</h3>
+                <h3 className="text-sm font-bold text-gray-800 dark:text-white mb-3">{t('chat.security')}</h3>
                 
                 {me?.two_factor_enabled ? (
                   // USUÁRIO JÁ TEM 2FA ATIVADO
@@ -934,7 +941,7 @@ export default function ChatPage() {
                       onClick={() => setIsSettingUp2FA(false)} 
                       className="w-full text-xs text-gray-500 dark:text-gray-400 hover:underline mt-3 text-center"
                     >
-                      Cancelar configuração
+                      {t('common.cancel')}
                     </button>
                   </div>
                 ) : (
@@ -960,7 +967,7 @@ export default function ChatPage() {
                   onClick={handleDeleteAccount}
                   className="text-sm text-red-600 hover:text-red-800 font-bold px-2 py-2 transition-colors"
                 >
-                  Excluir Conta
+                  {t('chat.delete_account')}
                 </button>
 
                 <div className="flex gap-2">
@@ -969,14 +976,14 @@ export default function ChatPage() {
                     onClick={() => setIsProfileModalOpen(false)}
                     className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-700 hover:text-white rounded-md dark:text-white transition-colors duration-300"
                   >
-                    Cancelar
+                    {t('common.cancel')}
                   </button>
                   <button 
                     type="submit" 
                     disabled={isSavingProfile}
                     className="px-4 py-2 text-sm bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 transition-colors flex items-center gap-2"
                   >
-                    {isSavingProfile ? 'Salvando...' : 'Salvar Alterações'}
+                    {isSavingProfile ? t('common.loading') : t('common.save')}
                   </button>
                 </div>
               </div>

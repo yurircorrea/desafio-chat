@@ -92,22 +92,27 @@ services:
     command: php artisan queue:work redis --sleep=3 --tries=3
 
   frontend:
-      build:
-        context: ./frontend
-        dockerfile: Dockerfile
-      container_name: chat_frontend
-      ports:
-        - "3000:3000"
-      environment:
-        - NEXT_PUBLIC_API_URL=http://127.0.0.1:8000/api
-        - NEXT_PUBLIC_REVERB_APP_KEY=xfsyoyhscbcesgqgndcc
-        - NEXT_PUBLIC_REVERB_HOST=127.0.0.1
-        - NEXT_PUBLIC_REVERB_PORT=8081
-        - NEXT_PUBLIC_REVERB_SCHEME=http
-        - NEXT_PUBLIC_REVERB_AUTH_URL=http://127.0.0.1:8000/api/broadcasting/auth
-      depends_on:
-        - backend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: chat_frontend
+    command: sh -c "npm install --legacy-peer-deps && npm run dev"
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app 
+    environment:
+      - WATCHPACK_POLLING=true
+      - NEXT_PUBLIC_API_URL=http://127.0.0.1:8000/api
+      - NEXT_PUBLIC_REVERB_APP_KEY=xfsyoyhscbcesgqgndcc
+      - NEXT_PUBLIC_REVERB_HOST=127.0.0.1
+      - NEXT_PUBLIC_REVERB_PORT=8081
+      - NEXT_PUBLIC_REVERB_SCHEME=http
+      - NEXT_PUBLIC_REVERB_AUTH_URL=http://127.0.0.1:8000/api/broadcasting/auth
+    depends_on:
+      - backend
 
+    
 volumes:
   pgdata:
   mongodata:
