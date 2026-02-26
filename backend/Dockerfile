@@ -13,6 +13,9 @@ RUN pecl install redis \
 RUN pecl install mongodb \
     && docker-php-ext-enable mongodb
 
+# Instala e ativa o driver de cobertura PCOV
+RUN pecl install pcov && docker-php-ext-enable pcov
+
 # Copiando o Composer da imagem oficial para o nosso container
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
