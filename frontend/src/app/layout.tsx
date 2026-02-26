@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "FofoKChat",
-  description: "Chat Online Descomplicado",
+  description: "Chat Online Descomplicado!",
 };
 
 export default function RootLayout({
